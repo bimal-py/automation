@@ -1,0 +1,14 @@
+# Copy to posts.toml and edit. Video paths are relative to this file.
+# One [[post]] block per video.
+
+[[post]]
+video = "videos/clip1.mp4"
+caption = "Sunset hike this weekend"
+hashtags = ["travel", "hiking", "sunset"]
+platforms = ["tiktok", "instagram", "facebook"]   # leave out to post everywhere
+
+# Optional: different text per app
+# [post.captions]
+# facebook = "Longer caption just for Facebook..."
+# [post.hashtags_by_platform]
+# tiktok = ["fyp", "travel"]

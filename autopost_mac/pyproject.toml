@@ -1,0 +1,15 @@
+[project]
+name = "autopost"
+version = "0.1.0"
+description = "Post one video + caption + hashtags to TikTok, Instagram and Facebook by driving the apps on an Android phone."
+requires-python = ">=3.11"
+dependencies = [
+    "uiautomator2>=3.0",
+]
+
+[project.scripts]
+autopost = "autopost.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

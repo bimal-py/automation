@@ -1,0 +1,10 @@
+.DS_Store
+
+# autopost_mac: personal videos, run logs/screenshots, caches, venv
+autopost_mac/.venv/
+autopost_mac/videos/
+autopost_mac/runs/
+autopost_mac/.cache/
+autopost_mac/posts.toml
+__pycache__/
+*.pyc

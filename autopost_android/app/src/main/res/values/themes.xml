@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Only the window behind Compose (seen for a split second while the app starts).
+      DayNight follows the phone's dark mode, so there is no white flash in dark mode.
+      All real colours live in Kotlin: core/designsystem/theme/.
+    -->
+    <style name="Theme.AutoPost" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

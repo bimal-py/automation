@@ -1,0 +1,36 @@
+package com.yhh.autopost.core.util
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Questions about installed apps (the Mac tool's `installed_packages`, `share_targets`, `home_package`). */
+@Singleton
+class PackageHelper @Inject constructor(@ApplicationContext private val context: Context) {
+    private val pm: PackageManager get() = context.packageManager
+
+    // The int-flag PackageManager calls are deprecated on Android 13+, but they
+    // are the only ones that exist on Android 11-12 (our minSdk is 30).
+    @Suppress("DEPRECATION")
+    fun isInstalled(packageName: String): Boolean =
+        runCatching { pm.getPackageInfo(packageName, 0) }.isSuccess
+
+    /** Share screens an app offers for [mime], as "pkg/full.ActivityName". */
+    @Suppress("DEPRECATION")
+    fun shareTargets(packageName: String, mime: String): List<String> {
+        val intent = Intent(Intent.ACTION_SEND).setType(mime).setPackage(packageName)
+        return pm.queryIntentActivities(intent, 0)
+            .map { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
+    }
+
+    /** The launcher's package (Xiaomi: com.miui.home, Pixel: ...nexuslauncher). */
+    @Suppress("DEPRECATION")
+    fun homePackage(): String? {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName
+    }
+}
