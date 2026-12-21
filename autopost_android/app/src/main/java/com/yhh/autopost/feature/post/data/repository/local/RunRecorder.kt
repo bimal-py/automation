@@ -20,7 +20,8 @@ import javax.inject.Singleton
  * Lives in Android/data/com.yhh.autopost/files/runs/<time>/ so you can copy it
  * to the Mac with:  adb pull /sdcard/Android/data/com.yhh.autopost/files/runs
  *
- * Each new run deletes the previous one (same as the Mac tool).
+ * The newest [KEEP_RUNS] run folders are kept: they are the History tab
+ * (each has a run.json written by HistoryStore). Older ones are deleted.
  */
 @Singleton
 class RunRecorder @Inject constructor(@ApplicationContext private val context: Context) {
@@ -32,7 +33,9 @@ class RunRecorder @Inject constructor(@ApplicationContext private val context: C
         private set
 
     fun start(): File {
-        root.deleteRecursively()
+        // Make room: keep the newest KEEP_RUNS - 1 old runs, plus this new one.
+        root.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.name }
+            ?.drop(KEEP_RUNS - 1)?.forEach { it.deleteRecursively() }
         val name = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
         return File(root, name).also {
             it.mkdirs()
@@ -77,5 +80,10 @@ class RunRecorder @Inject constructor(@ApplicationContext private val context: C
             if (text.isBlank()) return@runCatching null
             File(d, "$name.txt").apply { writeText(text) }.absolutePath
         }.getOrNull()
+    }
+
+    private companion object {
+        /** How many runs the History tab keeps (each has its screenshots, a few MB). */
+        const val KEEP_RUNS = 30
     }
 }

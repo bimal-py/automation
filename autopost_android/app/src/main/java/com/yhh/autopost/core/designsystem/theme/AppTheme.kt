@@ -12,12 +12,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.yhh.autopost.core.designsystem.theme.color.AppColorSchemes
 import com.yhh.autopost.core.designsystem.theme.extension.AppExtendedColors
 import com.yhh.autopost.core.designsystem.theme.extension.LocalAppExtendedColors
 import com.yhh.autopost.core.designsystem.theme.token.AppShapes
 import com.yhh.autopost.core.designsystem.theme.token.AppSpacing
 import com.yhh.autopost.core.designsystem.theme.typography.AppTypography
+import com.yhh.autopost.core.designsystem.theme.typography.MAX_FONT_SCALE
+import com.yhh.autopost.core.designsystem.theme.typography.MIN_FONT_SCALE
 
 /** Light, dark, or follow the phone (hamropoints' theme modes). */
 enum class AppThemeMode { SYSTEM, LIGHT, DARK }
@@ -52,8 +56,13 @@ fun AppTheme(
         dark -> AppColorSchemes.dark
         else -> AppColorSchemes.light
     }
+    // Follow the phone's font size, but only between MIN and MAX_FONT_SCALE,
+    // so the biggest setting can't push buttons off the screen.
+    val density = LocalDensity.current
+    val cappedDensity = Density(density.density, density.fontScale.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE))
     CompositionLocalProvider(
         LocalAppExtendedColors provides if (dark) AppExtendedColors.dark else AppExtendedColors.light,
+        LocalDensity provides cappedDensity,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

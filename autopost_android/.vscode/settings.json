@@ -1,0 +1,25 @@
+{
+  // Hide generated folders so search and the file tree stay clean.
+  "files.exclude": {
+    "**/.gradle": true,
+    "**/.kotlin": true,
+    "**/build": true,
+    "**/.idea": true
+  },
+  "files.watcherExclude": {
+    "**/.gradle/**": true,
+    "**/.kotlin/**": true,
+    "**/build/**": true
+  },
+  "search.exclude": {
+    "**/build": true,
+    "**/.gradle": true
+  },
+  // The Kotlin extension only claims .kt files; without this, Gradle .kts files open as plain text.
+  "files.associations": {
+    "*.kts": "kotlin"
+  },
+  "[kotlin]": {
+    "editor.tabSize": 4
+  }
+}

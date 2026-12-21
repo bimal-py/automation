@@ -15,6 +15,7 @@ enum class SetupCheckId {
     BACKGROUND,
     NOTIFICATIONS,
     BATTERY,
+    VIDEOS,
     APP_TIKTOK,
     APP_INSTAGRAM,
     APP_FACEBOOK,

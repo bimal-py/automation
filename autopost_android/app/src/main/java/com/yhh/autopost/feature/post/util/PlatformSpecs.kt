@@ -1,18 +1,17 @@
 package com.yhh.autopost.feature.post.util
 
-import com.yhh.autopost.feature.post.domain.entity.PlatformId
 import com.yhh.autopost.core.accessibility.data.driver.Selector
-import com.yhh.autopost.core.accessibility.data.driver.Selector.Companion.btn
-import com.yhh.autopost.core.accessibility.data.driver.Selector.Companion.rx
+import com.yhh.autopost.feature.post.domain.entity.MediaRulesEntity
+import com.yhh.autopost.feature.post.domain.entity.OptionType
+import com.yhh.autopost.feature.post.domain.entity.PlatformId
 
 /**
- * Per-app settings: package names, share screens and the buttons to look for.
- * A straight port of the Mac tool's platforms.py, which was tested on TikTok
- * (Redmi), Instagram and Facebook (OnePlus).
+ * Per-app settings the posting engine works with: package names, share
+ * screens, the buttons to look for, and the optional settings.
  *
- * When an app changes a screen and a run fails, open the run folder: the
- * `<app>_failed.txt` file lists every text / description on that screen. Adjust
- * the patterns here to match.
+ * They are no longer written here: they are read from platforms.json
+ * (assets/platforms.json, or the editable copy on the phone) by
+ * PlatformConfigStore. When an app renames a button, change that file.
  */
 data class PlatformSpec(
     val id: PlatformId,
@@ -20,74 +19,47 @@ data class PlatformSpec(
     val packages: List<String>,
     /** Share screens to prefer ("pkg/activity"), most wanted first. */
     val shareComponents: List<String> = emptyList(),
+    /** Share screens for photos or several items (e.g. Instagram's feed instead of Reels). */
+    val photoShareComponents: List<String> = shareComponents,
     /** Options to pick if the app (or Android) asks where to share. */
     val choose: List<Selector> = emptyList(),
-    val nextButton: List<Selector> = btn("^next$"),
-    val captionField: List<Selector> = listOf(
-        Selector(className = rx(PlatformSpecs.TEXT_BOX), text = rx(PlatformSpecs.CAPTION_HINTS)),
-        Selector(className = rx(PlatformSpecs.TEXT_BOX), desc = rx(PlatformSpecs.CAPTION_HINTS)),
-    ),
+    val nextButton: List<Selector> = emptyList(),
+    val captionField: List<Selector> = emptyList(),
     val postButton: List<Selector> = emptyList(),
-    val dismiss: List<Selector> = PlatformSpecs.COMMON_DISMISS,
+    /** Answers that finish the post when the app asks "are you sure?" right after Post. */
+    val confirm: List<Selector> = emptyList(),
+    val dismiss: List<Selector> = emptyList(),
+    /** Every typing box (the last-resort caption box). */
+    val textBox: List<Selector> = emptyList(),
+    /** Settings the user can choose in the app's "Customize" popup. */
+    val options: List<OptionSpec> = emptyList(),
+    /** What the app takes in one post (photos, videos, how many). */
+    val media: MediaRulesEntity = MediaRulesEntity(),
 )
 
+/** One setting on the app's post screen (or in a sheet it opens). */
+data class OptionSpec(
+    val id: String,
+    val label: String,
+    val type: OptionType,
+    /** Tapped first when the setting is not on screen, e.g. "More options". */
+    val open: List<Selector>,
+    /** Switch: the label next to the on/off switch. */
+    val target: List<Selector>,
+    val choices: List<ChoiceSpec>,
+    /** Tapped to leave the sheet; empty = press Back. */
+    val close: List<Selector>,
+)
+
+data class ChoiceSpec(val value: String, val label: String, val select: List<Selector>)
+
 object PlatformSpecs {
+    /** The file inside the APK, and the name of the editable copy. */
+    const val FILE_NAME = "platforms.json"
+
     /**
-     * Popups worth tapping away in any app. Keep this harmless: never add words
-     * like "Discard", "Delete" or "Close" that could throw the post away.
+     * Words that must never be in a "dismiss" pattern: tapping them could
+     * throw the post away. The loader refuses a file that has them.
      */
-    val COMMON_DISMISS: List<Selector> = btn(
-        "^(ok|okay|got it|not now|skip|allow|allow all|while using the app|only this time|try it|continue)$",
-    )
-
-    /** Android's own "Open with" chooser on older phones. */
-    val RESOLVER_ONCE: List<Selector> = btn("^(just once|once)$")
-
-    /** Every kind of typing box. Instagram's caption box is an AutoCompleteTextView. */
-    const val TEXT_BOX = "android\\.widget\\.(EditText|AutoCompleteTextView|MultiAutoCompleteTextView)"
-
-    const val CAPTION_HINTS =
-        ".*(caption|description|describe|say something|what's on your mind|write something|add a description|add text).*"
-
-    val tiktok = PlatformSpec(
-        id = PlatformId.TIKTOK,
-        // Global build first, then the build used in some Asian regions.
-        packages = listOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill"),
-        // After sharing, TikTok asks "Share on TikTok: Video / Message".
-        choose = btn("^video$"),
-        postButton = btn("^post( now)?$"),
-    )
-
-    val instagram = PlatformSpec(
-        id = PlatformId.INSTAGRAM,
-        packages = listOf("com.instagram.android"),
-        // Reels first, Feed as fallback.
-        shareComponents = listOf(
-            "com.instagram.android/com.instagram.share.handleractivity.ReelShareHandlerActivity",
-            "com.instagram.android/com.instagram.share.handleractivity.ShareHandlerActivity",
-        ),
-        // No "Reels/Feed" choice: Reels is opened directly, and a "Feed" toggle
-        // on the final screen must not be tapped by mistake.
-        choose = RESOLVER_ONCE,
-        postButton = btn("^share$"),
-    )
-
-    val facebook = PlatformSpec(
-        id = PlatformId.FACEBOOK,
-        packages = listOf("com.facebook.katana"),
-        // Normal post screen ("New post"), opened directly so Android doesn't ask
-        // Feed / Groups / Reels / Story. For Reels use:
-        // com.facebook.katana/com.facebook.inspiration.fbshorts.shareintent.InpirationFbShortsShareAlias
-        shareComponents = listOf(
-            "com.facebook.katana/com.facebook.composer.shareintent.ImplicitShareIntentHandlerDefaultAlias",
-        ),
-        choose = btn("^(news feed|feed|facebook|reel)$") + RESOLVER_ONCE,
-        postButton = btn("^(post|share|share now|publish)$"),
-    )
-
-    fun of(id: PlatformId): PlatformSpec = when (id) {
-        PlatformId.TIKTOK -> tiktok
-        PlatformId.INSTAGRAM -> instagram
-        PlatformId.FACEBOOK -> facebook
-    }
+    val UNSAFE_DISMISS_WORDS = listOf("discard", "delete", "close", "cancel", "remove")
 }

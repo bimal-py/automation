@@ -38,6 +38,12 @@ android {
     buildFeatures {
         compose = true
     }
+    // Needed by AGP's Compose Preview task; without it Gradle sync fails in editors other than Android Studio.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {

@@ -1,0 +1,105 @@
+{
+  // Run with Cmd+Shift+P -> "Tasks: Run Task", or Cmd+Shift+B for the default build.
+  "version": "2.0.0",
+  "options": {
+    "env": {
+      "ANDROID_HOME": "${userHome}/Library/Android/sdk",
+      "PATH": "${userHome}/Library/Android/sdk/platform-tools:${userHome}/Library/Android/sdk/emulator:${env:PATH}"
+    }
+  },
+  "tasks": [
+    {
+      "label": "Android: Check code compiles",
+      "type": "shell",
+      "command": "./gradlew compileDebugKotlin",
+      "problemMatcher": {
+        "owner": "kotlin",
+        "severity": "error",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^e: file://(.+?):(\\d+):(\\d+) (.*)$",
+          "file": 1, "line": 2, "column": 3, "message": 4
+        }
+      }
+    },
+    {
+      "label": "Android: Build debug APK",
+      "type": "shell",
+      "command": "./gradlew assembleDebug && echo && echo APK: app/build/outputs/apk/debug/app-debug.apk",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": {
+        "owner": "kotlin",
+        "severity": "error",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^e: file://(.+?):(\\d+):(\\d+) (.*)$",
+          "file": 1, "line": 2, "column": 3, "message": 4
+        }
+      }
+    },
+    {
+      "label": "Android: Install and open on device",
+      "type": "shell",
+      "command": "./gradlew installDebug && adb shell monkey -p com.yhh.autopost -c android.intent.category.LAUNCHER 1",
+      "problemMatcher": {
+        "owner": "kotlin",
+        "severity": "error",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^e: file://(.+?):(\\d+):(\\d+) (.*)$",
+          "file": 1, "line": 2, "column": 3, "message": 4
+        }
+      }
+    },
+    {
+      "label": "Android: Run unit tests",
+      "type": "shell",
+      "command": "./gradlew testDebugUnitTest",
+      "group": "test",
+      "problemMatcher": {
+        "owner": "kotlin",
+        "severity": "error",
+        "fileLocation": "absolute",
+        "pattern": {
+          "regexp": "^e: file://(.+?):(\\d+):(\\d+) (.*)$",
+          "file": 1, "line": 2, "column": 3, "message": 4
+        }
+      }
+    },
+    {
+      "label": "Android: Show app logs (logcat)",
+      "type": "shell",
+      "command": "adb logcat -c && adb logcat --pid=$(adb shell pidof -s com.yhh.autopost)",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Android: List devices",
+      "type": "shell",
+      "command": "adb devices -l",
+      "problemMatcher": []
+    },
+    {
+      "label": "Android: Start emulator",
+      "type": "shell",
+      "command": "emulator -avd ${input:avd}",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Android: Clean build",
+      "type": "shell",
+      "command": "./gradlew clean",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "avd",
+      "type": "pickString",
+      "description": "Which emulator?",
+      "options": ["Small_Phone", "Pixel_Tablet"],
+      "default": "Small_Phone"
+    }
+  ]
+}

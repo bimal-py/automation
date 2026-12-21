@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "JetBrains.kotlin-server",
+    "vscjava.vscode-gradle",
+    "usernamehw.errorlens"
+  ],
+  "unwantedRecommendations": [
+    "fwcd.kotlin"
+  ]
+}

@@ -28,7 +28,7 @@ class PostRunTracker @Inject constructor() {
 
     fun begin(job: PostJobEntity, runDir: String) {
         _state.value = PostRunStateEntity(
-            phase = RunPhase.PREPARING_VIDEO,
+            phase = RunPhase.PREPARING_MEDIA,
             live = job.live,
             headline = "Starting",
             platforms = job.platforms.map { PlatformProgressEntity(it) },
@@ -41,7 +41,7 @@ class PostRunTracker @Inject constructor() {
     fun status(headline: String, detail: String? = null, progress: Float? = null) =
         _state.update { it.copy(headline = headline, detail = detail.orEmpty(), progress = progress) }
 
-    fun video(status: TaskStatus, note: String) = _state.update { it.copy(video = status, videoNote = note) }
+    fun media(status: TaskStatus, note: String) = _state.update { it.copy(media = status, mediaNote = note) }
 
     fun platform(id: PlatformId, status: TaskStatus, note: String = "") = _state.update { s ->
         s.copy(platforms = s.platforms.map { if (it.platform == id) it.copy(status = status, note = note) else it })

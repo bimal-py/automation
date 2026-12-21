@@ -17,7 +17,8 @@ class CheckRunReadinessUseCase @Inject constructor(
 
     override suspend operator fun invoke(params: CheckRunReadinessUseCaseParams): RunReadinessEntity {
         val checks = repository.checks()
-        val blockers = checks.filter { it.required && !it.ok }.map { it.title }.toMutableList()
+        val setupProblems = checks.filter { it.required && !it.ok }
+        val blockers = setupProblems.map { it.title }.toMutableList()
 
         val missing = params.platforms.filter { platform ->
             checks.firstOrNull { it.id == platform.checkId() }?.ok == false
@@ -29,7 +30,7 @@ class CheckRunReadinessUseCase @Inject constructor(
             missing.isNotEmpty() ->
                 warnings += "${missing.joinToString { it.label }} not installed, will be skipped"
         }
-        return RunReadinessEntity(blockers, warnings)
+        return RunReadinessEntity(blockers, warnings, setupProblems = setupProblems, missingApps = missing)
     }
 
     private fun PlatformId.checkId() = when (this) {

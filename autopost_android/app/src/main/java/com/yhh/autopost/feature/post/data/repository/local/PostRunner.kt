@@ -1,20 +1,21 @@
 package com.yhh.autopost.feature.post.data.repository.local
 
+import com.yhh.autopost.core.accessibility.data.driver.UiDriver
+import com.yhh.autopost.core.accessibility.data.service.AccessibilityBridge
 import com.yhh.autopost.core.error.AppErrorHandler
 import com.yhh.autopost.core.error.PermissionException
 import com.yhh.autopost.core.util.DeviceHelper
 import com.yhh.autopost.core.util.PackageHelper
+import com.yhh.autopost.feature.history.data.repository.local.HistoryStore
 import com.yhh.autopost.feature.post.domain.entity.PlatformId
 import com.yhh.autopost.feature.post.domain.entity.PostJobEntity
 import com.yhh.autopost.feature.post.domain.entity.PostResultEntity
 import com.yhh.autopost.feature.post.domain.entity.RunPhase
 import com.yhh.autopost.feature.post.domain.entity.StepLevel
 import com.yhh.autopost.feature.post.domain.entity.TaskStatus
-import com.yhh.autopost.feature.post.util.PlatformSpecs
-import com.yhh.autopost.feature.video.domain.usecase.PrepareVideoUseCase
-import com.yhh.autopost.feature.video.domain.usecase.PrepareVideoUseCaseParams
-import com.yhh.autopost.core.accessibility.data.driver.UiDriver
-import com.yhh.autopost.core.accessibility.data.service.AccessibilityBridge
+import com.yhh.autopost.feature.post.domain.entity.describeMedia
+import com.yhh.autopost.feature.media.domain.usecase.PrepareMediaUseCase
+import com.yhh.autopost.feature.media.domain.usecase.PrepareMediaUseCaseParams
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -23,12 +24,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * One whole run (the Mac tool's `post` command):
- *   new run folder → prepare the video → each app in turn, with a pause
+ *   new run folder → prepare the photos / videos → each app in turn, with a pause
  *   between → results. Called by PostForegroundService.
  */
 @Singleton
@@ -38,9 +40,13 @@ class PostRunner @Inject constructor(
     private val bridge: AccessibilityBridge,
     private val packages: PackageHelper,
     private val device: DeviceHelper,
-    private val prepareVideo: PrepareVideoUseCase,
+    private val prepareMedia: PrepareMediaUseCase,
+    private val config: PlatformConfigStore,
+    private val history: HistoryStore,
+    private val memory: WorkflowMemoryStore,
 ) {
-    @Volatile private var active: Job? = null
+    @Volatile
+    private var active: Job? = null
 
     val isRunning: Boolean get() = active?.isActive == true
 
@@ -52,13 +58,42 @@ class PostRunner @Inject constructor(
     suspend fun run(job: PostJobEntity) {
         active = currentCoroutineContext()[Job]
         val runDir = recorder.start()
+        val startedAt = System.currentTimeMillis()
         tracker.begin(job, runDir.absolutePath)
+        // The History tab: saved now (shows as running) and again at the end, whatever happens.
+        val settings = settingsInWords(job)
+        history.save(runDir, job, startedAt, settings)
+        try {
+            execute(job, runDir)
+        } finally {
+            withContext(NonCancellable) { history.save(runDir, job, startedAt, settings) }
+        }
+    }
+
+    /** "Who can watch: Only you" for each chosen setting, so the history reads well even if platforms.json changes. */
+    private fun settingsInWords(job: PostJobEntity): Map<PlatformId, List<String>> {
+        val config = this.config.watch().value
+        return job.options.mapValues { (platform, values) ->
+            config.platform(platform)?.options.orEmpty().mapNotNull { o ->
+                values[o.id]?.let { "${o.label}: ${o.valueLabel(it)}" }
+            }
+        }.filterValues { it.isNotEmpty() }
+    }
+
+    private suspend fun execute(job: PostJobEntity, runDir: File) {
         val driver = bridge.driverOrNull()
         val reporter = Reporter(driver)
 
-        reporter.log(StepLevel.STEP, "AutoPost run: ${if (job.live) "LIVE (will really post)" else "DRY RUN (stops before Post)"}")
+        reporter.log(
+            StepLevel.STEP,
+            "AutoPost run: ${if (job.live) "LIVE (will really post)" else "DRY RUN (stops before Post)"}",
+        )
         reporter.log(StepLevel.INFO, "apps: ${job.platforms.joinToString { it.label }}")
+        reporter.log(StepLevel.INFO, "media: ${job.media.joinToString { it.name.ifBlank { it.uri } }}")
         reporter.log(StepLevel.INFO, "caption: ${job.fullCaption().replace("\n", " ⏎ ")}")
+        job.captionOverrides.filterValues { it.isNotBlank() }.forEach { (platform, _) ->
+            reporter.log(StepLevel.INFO, "${platform.label} caption: ${job.fullCaption(platform).replace("\n", " ⏎ ")}")
+        }
         reporter.log(StepLevel.INFO, "run folder: $runDir")
 
         if (driver == null) {
@@ -68,44 +103,55 @@ class PostRunner @Inject constructor(
         }
 
         try {
-            // 1. Video
-            tracker.phase(RunPhase.PREPARING_VIDEO)
-            tracker.video(TaskStatus.RUNNING, "reading")
-            reporter.log(StepLevel.STEP, "preparing the video")
-            var lastMessage = ""
-            val video = prepareVideo(
-                PrepareVideoUseCaseParams(job.videoUri) { p ->
-                    reporter.status("Preparing the video", p.message, p.fraction)
-                    tracker.video(TaskStatus.RUNNING, p.message)
-                    val key = p.message.substringBefore("…")
-                    if (key != lastMessage) {
-                        lastMessage = key
-                        reporter.log(StepLevel.INFO, p.message)
-                    }
-                },
-            )
-            val how = when {
-                video.reused -> "reused from an earlier run"
-                video.converted -> "converted from ${video.sourceInfo}"
-                else -> "used as it is (${video.sourceInfo})"
+            // 1. Photos and videos, in order. Each is checked, and converted / copied only if it must be.
+            tracker.phase(RunPhase.PREPARING_MEDIA)
+            tracker.media(TaskStatus.RUNNING, "reading")
+            reporter.log(StepLevel.STEP, "preparing ${describeMedia(job.photoCount, job.videoCount)}")
+            val media = job.media.mapIndexed { index, item ->
+                val prefix = if (job.media.size > 1) "${index + 1}/${job.media.size} · " else ""
+                var lastMessage = ""
+                val prepared = prepareMedia(
+                    PrepareMediaUseCaseParams(item.uri) { p ->
+                        reporter.status("Preparing ${if (item.isVideo) "the video" else "the photo"}", prefix + p.message, p.fraction)
+                        tracker.media(TaskStatus.RUNNING, prefix + p.message)
+                        val key = p.message.substringBefore("…")
+                        if (key != lastMessage) {
+                            lastMessage = key
+                            reporter.log(StepLevel.INFO, prefix + p.message)
+                        }
+                    },
+                )
+                val how = when {
+                    prepared.original -> "the phone's own file, no copy (${prepared.sourceInfo})"
+                    prepared.reused -> "reused from an earlier run"
+                    prepared.converted -> "converted from ${prepared.sourceInfo}"
+                    else -> "used as it is (${prepared.sourceInfo})"
+                }
+                reporter.log(StepLevel.OK, "${prefix}ready: ${prepared.displayName} ($how)")
+                prepared
             }
-            tracker.video(TaskStatus.DONE, how)
-            reporter.log(StepLevel.OK, "video ready: ${video.displayName} ($how)")
+            tracker.media(TaskStatus.DONE, "${describeMedia(job.photoCount, job.videoCount)} ready")
 
             // 2. Apps, one after another
             tracker.phase(RunPhase.POSTING)
-            val text = job.fullCaption()
             job.platforms.forEachIndexed { index, platform ->
-                if (index > 0 && job.gapSeconds > 0) {
+                // Pause between apps only after a real post (its upload is still starting); a dry run goes straight on.
+                if (index > 0 && job.live && job.gapSeconds > 0) {
                     for (left in job.gapSeconds downTo 1) {
-                        reporter.status("Pause before ${platform.label}", "Next app in ${left}s", 1f - left / job.gapSeconds.toFloat())
+                        reporter.status(
+                            "Pause before ${platform.label}",
+                            "Next app in ${left}s",
+                            1f - left / job.gapSeconds.toFloat(),
+                        )
                         delay(1000)
                     }
                 }
+                // Android can switch the service off mid-run (reinstall, crash, phone settings).
+                if (!driver.isConnected) throw PermissionException(ACCESSIBILITY_OFF_MID_RUN)
                 waitForUnlockedScreen(reporter)
                 tracker.platform(platform, TaskStatus.RUNNING, "working")
-                val engine = PostingEngine(driver, packages, recorder, reporter.forPlatform(platform))
-                val result = engine.post(PlatformSpecs.of(platform), video, text, job)
+                val engine = PostingEngine(driver, packages, recorder, reporter.forPlatform(platform), memory)
+                val result = engine.post(config.spec(platform), media, job.fullCaption(platform), job)
                 tracker.result(result)
                 recorder.appendResult(result.toJson())
             }
@@ -153,7 +199,7 @@ class PostRunner @Inject constructor(
         put("time", System.currentTimeMillis())
     }.toString()
 
-    /** Sends every message to log.txt, the live state, and the floating pill. */
+    /** Sends every message to log.txt, the live state, and the full-screen loader over other apps. */
     private inner class Reporter(
         private val driver: UiDriver?,
         private val platform: PlatformId? = null,
@@ -166,7 +212,8 @@ class PostRunner @Inject constructor(
 
         override fun status(headline: String, detail: String?, progress: Float?) {
             tracker.status(headline, detail, progress)
-            driver?.showStatus("AutoPost · $headline", detail)
+            // The loader's Stop button = the notification's Stop: cancel the run.
+            driver?.showStatus(headline, detail, progress, onStop = this@PostRunner::cancel)
         }
 
         fun forPlatform(p: PlatformId) = Reporter(driver, p)
@@ -174,5 +221,7 @@ class PostRunner @Inject constructor(
 
     private companion object {
         const val UNLOCK_WAIT_SECONDS = 60
+        const val ACCESSIBILITY_OFF_MID_RUN =
+            "Accessibility was switched off during the run. Open Setup and switch on 'AutoPost poster' again."
     }
 }

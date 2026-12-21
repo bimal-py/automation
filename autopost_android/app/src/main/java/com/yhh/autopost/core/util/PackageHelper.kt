@@ -18,13 +18,19 @@ class PackageHelper @Inject constructor(@ApplicationContext private val context:
     fun isInstalled(packageName: String): Boolean =
         runCatching { pm.getPackageInfo(packageName, 0) }.isSuccess
 
-    /** Share screens an app offers for [mime], as "pkg/full.ActivityName". */
+    /** Share screens an app offers for [mime] (one item, or [multiple] items), as "pkg/full.ActivityName". */
     @Suppress("DEPRECATION")
-    fun shareTargets(packageName: String, mime: String): List<String> {
-        val intent = Intent(Intent.ACTION_SEND).setType(mime).setPackage(packageName)
+    fun shareTargets(packageName: String, mime: String, multiple: Boolean = false): List<String> {
+        val action = if (multiple) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND
+        val intent = Intent(action).setType(mime).setPackage(packageName)
         return pm.queryIntentActivities(intent, 0)
             .map { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
     }
+
+    /** The app's version, like "48.2.4", or "" if it is not installed. */
+    @Suppress("DEPRECATION")
+    fun versionName(packageName: String): String =
+        runCatching { pm.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
 
     /** The launcher's package (Xiaomi: com.miui.home, Pixel: ...nexuslauncher). */
     @Suppress("DEPRECATION")

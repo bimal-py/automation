@@ -9,7 +9,7 @@ import com.yhh.autopost.feature.post.domain.entity.TaskStatus
 /** The run → what the popup loader shows: headline, detail, and one row per task. */
 fun PostRunStateEntity.toLoadingData(onStop: () -> Unit): PopupLoadingData {
     val tasks = buildList {
-        add(LoadingTask("Prepare the video", video.toLoading(), videoNote))
+        add(LoadingTask("Prepare the photos and videos", media.toLoading(), mediaNote))
         platforms.forEach { add(LoadingTask(it.platform.label, it.status.toLoading(), it.note)) }
     }
     val lastLine = steps.lastOrNull()?.let { "${it.level.symbol} ${it.text}" }

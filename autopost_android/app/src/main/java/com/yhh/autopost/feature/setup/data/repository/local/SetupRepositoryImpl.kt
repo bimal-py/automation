@@ -2,7 +2,10 @@ package com.yhh.autopost.feature.setup.data.repository.local
 
 import com.yhh.autopost.core.util.DeviceHelper
 import com.yhh.autopost.core.util.PackageHelper
-import com.yhh.autopost.feature.post.util.PlatformSpecs
+import com.yhh.autopost.feature.post.data.repository.local.PlatformConfigStore
+import com.yhh.autopost.feature.post.domain.entity.PlatformId
+import com.yhh.autopost.feature.media.domain.entity.MediaAccess
+import com.yhh.autopost.feature.media.domain.repository.MediaRepository
 import com.yhh.autopost.feature.setup.domain.entity.SetupCheckEntity
 import com.yhh.autopost.feature.setup.domain.entity.SetupCheckId
 import com.yhh.autopost.feature.setup.domain.repository.SetupRepository
@@ -19,6 +22,8 @@ class SetupRepositoryImpl @Inject constructor(
     private val notifications: LocalNotificationsRepository,
     private val packages: PackageHelper,
     private val device: DeviceHelper,
+    private val config: PlatformConfigStore,
+    private val media: MediaRepository,
 ) : SetupRepository {
 
     override suspend fun checks(): List<SetupCheckEntity> {
@@ -26,12 +31,13 @@ class SetupRepositoryImpl @Inject constructor(
         val notificationsOn = notifications.permissionStatus() == NotificationPermissionStatusEntity.GRANTED
         val batteryOk = device.ignoresBatteryOptimizations()
         val restricted = device.isBackgroundRestricted()
+        val videoAccess = media.access()
 
-        fun app(id: SetupCheckId, name: String, pkgs: List<String>): SetupCheckEntity {
-            val found = pkgs.firstOrNull(packages::isInstalled)
+        fun app(id: SetupCheckId, platform: PlatformId): SetupCheckEntity {
+            val found = config.spec(platform).packages.firstOrNull(packages::isInstalled)
             return SetupCheckEntity(
                 id = id,
-                title = "$name installed",
+                title = "${platform.label} installed",
                 ok = found != null,
                 detail = found ?: "Not installed: it will be skipped. Log in once inside the app before posting.",
                 required = false,
@@ -80,9 +86,20 @@ class SetupRepositoryImpl @Inject constructor(
                 },
                 required = false,
             ),
-            app(SetupCheckId.APP_TIKTOK, "TikTok", PlatformSpecs.tiktok.packages),
-            app(SetupCheckId.APP_INSTAGRAM, "Instagram", PlatformSpecs.instagram.packages),
-            app(SetupCheckId.APP_FACEBOOK, "Facebook", PlatformSpecs.facebook.packages),
+            SetupCheckEntity(
+                id = SetupCheckId.VIDEOS,
+                title = "Access to your photos and videos",
+                ok = videoAccess != MediaAccess.NONE,
+                detail = when (videoAccess) {
+                    MediaAccess.FULL -> "On. AutoPost lists your photos and videos and posts the original files, without copying them."
+                    MediaAccess.PARTIAL -> "Only the items you selected. Allow all photos and videos to see everything in the grid."
+                    MediaAccess.NONE -> "Off. You can still pick files with Android's picker, but they are copied to Movies or Pictures/AutoPost first."
+                },
+                required = false,
+            ),
+            app(SetupCheckId.APP_TIKTOK, PlatformId.TIKTOK),
+            app(SetupCheckId.APP_INSTAGRAM, PlatformId.INSTAGRAM),
+            app(SetupCheckId.APP_FACEBOOK, PlatformId.FACEBOOK),
         )
     }
 

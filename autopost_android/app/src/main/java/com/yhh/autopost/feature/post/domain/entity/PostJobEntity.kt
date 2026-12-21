@@ -2,8 +2,8 @@ package com.yhh.autopost.feature.post.domain.entity
 
 /** One posting run: the Mac tool's posts.toml entry plus its command-line flags. */
 data class PostJobEntity(
-    /** The video picked in the app (content:// uri). */
-    val videoUri: String,
+    /** The photos and videos, in the order they are posted (a carousel's order). */
+    val media: List<PostMediaEntity>,
     val caption: String,
     val hashtags: List<String>,
     val platforms: List<PlatformId>,
@@ -11,15 +11,40 @@ data class PostJobEntity(
     val live: Boolean = false,
     /** Give up on one app after this long (`--timeout`). */
     val timeoutSeconds: Int = 180,
-    /** After tapping Post, wait this long before checking (`--post-wait`). */
+    /** After tapping Post, wait at most this long for the app to leave its post screen (`--post-wait`). */
     val postWaitSeconds: Int = 40,
     /** Pause between two apps (`--gap`). */
-    val gapSeconds: Int = 30,
+    val gapSeconds: Int = 10,
+    /** Per app: option id → value, from the app's "Customize" popup. Missing = leave as the app has it. */
+    val options: Map<PlatformId, Map<String, String>> = emptyMap(),
+    /** Per app: its own caption instead of [caption] (hashtags are still added). */
+    val captionOverrides: Map<PlatformId, String> = emptyMap(),
+    /** Testing only (debug test trigger): try the app even if platforms.json says it can't take these items. */
+    val ignoreMediaRules: Boolean = false,
 ) {
-    /** "Hello test\n\n#test #video" (the Mac tool's `build_caption`). */
-    fun fullCaption(): String {
+    val photoCount: Int get() = media.count { !it.isVideo }
+    val videoCount: Int get() = media.count { it.isVideo }
+
+    /** "Hello test\n\n#test #video" (the Mac tool's `build_caption`), for one app. */
+    fun fullCaption(platform: PlatformId? = null): String {
+        val text = platform?.let { captionOverrides[it] }?.takeIf { it.isNotBlank() } ?: caption
         val tags = hashtags.map { it.trim().trimStart('#') }.filter { it.isNotEmpty() }
             .joinToString(" ") { "#$it" }
-        return if (tags.isEmpty()) caption.trim() else "${caption.trim()}\n\n$tags".trim()
+        return if (tags.isEmpty()) text.trim() else "${text.trim()}\n\n$tags".trim()
     }
 }
+
+/** One photo or video of a post. */
+data class PostMediaEntity(
+    /** content:// uri: the phone's own file, or one picked with Android's picker. */
+    val uri: String,
+    /** e.g. "IMG_4821.mp4", for the history. */
+    val name: String,
+    val isVideo: Boolean,
+)
+
+/** "1 video", "3 photos", "2 photos + 1 video". */
+fun describeMedia(photos: Int, videos: Int): String = listOfNotNull(
+    photos.takeIf { it > 0 }?.let { "$it photo${if (it == 1) "" else "s"}" },
+    videos.takeIf { it > 0 }?.let { "$it video${if (it == 1) "" else "s"}" },
+).joinToString(" + ").ifEmpty { "nothing" }

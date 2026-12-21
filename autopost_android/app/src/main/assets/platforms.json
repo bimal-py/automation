@@ -1,0 +1,465 @@
+{
+  "version": 1,
+  "about": [
+    "AutoPost's button names and per-app settings. The app reads this file at start.",
+    "Every pattern is a regular expression that must match the WHOLE text, ignoring upper/lower case.",
+    "A selector is an object with any of: button (text OR description), text, desc, className, viewId. All fields given must match.",
+    "To change it without rebuilding the app: Setup > 'Make editable copy', edit that file, then Setup > Reload.",
+    "  Path on the phone: /sdcard/Android/data/com.yhh.autopost/files/platforms.json",
+    "  From the Mac: adb pull / adb push that path.",
+    "When a run fails, the run folder has <app>_failed.txt with every text on that screen: copy the right words from there.",
+    "Option types: 'switch' (values on / off) and 'choice' (one of 'choices'). 'open' is tapped first when the option is not on screen (e.g. 'More options'). 'close' is tapped to leave that sheet; without it AutoPost presses Back.",
+    "'media': what the app takes in one post. photos / videos: true or false; mixed: photos and videos together; maxItems: most items; maxVideos: most videos. An app that can't take the chosen items is skipped (the Post tab says why). These limits are a careful first guess: raise them if a dry run shows the app takes more.",
+    "Tested on TikTok 48.2 (2026-12-21): photos only → a photo post (swipeable); one video, several videos, or photos + videos → TikTok joins them into ONE video.",
+    "'photoShareComponents': share screens used for photos or several items (Instagram: the feed, so a carousel is made, not a Reel). Left out = 'shareComponents'.",
+    "confirm: answers that finish the post when the app asks \"are you sure?\" right after Post (TikTok: \"Confirm that Everyone can see your post\" → Confirm). Never Cancel/Discard/Delete. A question that is not listed here is NOT guessed: the run waits for you to answer it on the phone, then remembers your answer (learned/workflows.json, \"answers\")."
+  ],
+  "common": {
+    "textBox": "android\\.widget\\.(EditText|AutoCompleteTextView|MultiAutoCompleteTextView)",
+    "captionHints": ".*(caption|description|describe|say something|what's on your mind|write something|add a description|add text).*",
+    "next": [
+      {
+        "button": "^next$"
+      }
+    ],
+    "dismiss": [
+      {
+        "button": "^(ok|okay|got it|not now|skip|allow|allow all|while using the app|only this time|try it|continue)$"
+      }
+    ]
+  },
+  "platforms": [
+    {
+      "id": "tiktok",
+      "label": "TikTok",
+      "packages": [
+        "com.zhiliaoapp.musically",
+        "com.ss.android.ugc.trill"
+      ],
+      "shareComponents": [],
+      "media": {
+        "photos": true,
+        "videos": true,
+        "mixed": true,
+        "maxItems": 35,
+        "maxVideos": 35
+      },
+      "choose": [
+        {
+          "button": "^video$"
+        },
+        {
+          "button": "^photos?$"
+        }
+      ],
+      "post": [
+        {
+          "button": "^post( now)?$"
+        }
+      ],
+      "confirm": [
+        {
+          "button": "^(confirm|post anyway|post now)$"
+        }
+      ],
+      "options": [
+        {
+          "id": "who_can_watch",
+          "label": "Who can view",
+          "description": "The privacy row on TikTok's post screen (Everyone / Friends / Only you).",
+          "type": "choice",
+          "open": [
+            {
+              "text": "^(everyone|friends|followers|mutual friends|only you|only me)( can (view|watch) this (post|video))?$"
+            },
+            {
+              "text": "^who can (view|watch) this (post|video)$"
+            }
+          ],
+          "choices": [
+            {
+              "value": "everyone",
+              "label": "Everyone",
+              "select": [
+                {
+                  "desc": "^everyone(,.*)?$"
+                },
+                {
+                  "button": "^everyone$"
+                }
+              ]
+            },
+            {
+              "value": "friends",
+              "label": "Friends",
+              "select": [
+                {
+                  "desc": "^(friends|mutual friends)(,.*)?$"
+                },
+                {
+                  "button": "^(friends|mutual friends)$"
+                }
+              ]
+            },
+            {
+              "value": "only_me",
+              "label": "Only you",
+              "select": [
+                {
+                  "desc": "^only (you|me)(,.*)?$"
+                },
+                {
+                  "button": "^only (you|me)$"
+                }
+              ]
+            }
+          ],
+          "close": [
+            {
+              "button": "^(done|save)$"
+            }
+          ]
+        },
+        {
+          "id": "allow_comments",
+          "label": "Allow comments",
+          "description": "More options → Allow comments.",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^more options$"
+            }
+          ],
+          "target": [
+            {
+              "desc": "^(allow comments)(,.*)?$"
+            },
+            {
+              "text": "^(allow comments)$"
+            }
+          ]
+        },
+        {
+          "id": "allow_reuse",
+          "label": "Allow reuse (Duet, Stitch, stickers, Story)",
+          "description": "More options → Allow reuse of content.",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^more options$"
+            }
+          ],
+          "target": [
+            {
+              "desc": "^(allow reuse of content|allow duet( and stitch)?|allow stitch)(,.*)?$"
+            },
+            {
+              "text": "^(allow reuse of content|allow duet( and stitch)?|allow stitch)$"
+            }
+          ]
+        },
+        {
+          "id": "ai_generated",
+          "label": "AI-generated label",
+          "description": "More options → AI-generated content: tells viewers it was made or edited with AI.",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^more options$"
+            }
+          ],
+          "target": [
+            {
+              "desc": "^(ai[- ]generated content)(,.*)?$"
+            },
+            {
+              "text": "^(ai[- ]generated content)$"
+            }
+          ]
+        },
+        {
+          "id": "copyright_check",
+          "label": "Auto-check sound copyright",
+          "description": "More options → checks the sounds for copyright before posting (can slow posting down).",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^more options$"
+            }
+          ],
+          "target": [
+            {
+              "desc": "^(auto[- ]check sound copyright)(,.*)?$"
+            },
+            {
+              "text": "^(auto[- ]check sound copyright)$"
+            }
+          ]
+        },
+        {
+          "id": "visual_search",
+          "label": "Allow visual search",
+          "description": "More options → others can find it by matching content or products.",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^more options$"
+            }
+          ],
+          "target": [
+            {
+              "desc": "^(allow visual search)(,.*)?$"
+            },
+            {
+              "text": "^(allow visual search)$"
+            }
+          ]
+        },
+        {
+          "id": "high_quality",
+          "label": "High-quality upload",
+          "description": "More options → Allow high-quality uploads (may take longer to process).",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^more options$"
+            }
+          ],
+          "target": [
+            {
+              "desc": "^((allow )?high[- ]quality uploads?|upload (in|with) high[- ]quality)(,.*)?$"
+            },
+            {
+              "text": "^((allow )?high[- ]quality uploads?|upload (in|with) high[- ]quality)$"
+            }
+          ]
+        },
+        {
+          "id": "save_to_device",
+          "label": "Save to device",
+          "description": "More options → TikTok also saves the post to the phone.",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^more options$"
+            }
+          ],
+          "target": [
+            {
+              "desc": "^(save to device)(,.*)?$"
+            },
+            {
+              "text": "^(save to device)$"
+            }
+          ]
+        },
+        {
+          "id": "watermark_downloads",
+          "label": "Downloads with watermark",
+          "description": "More options → Download posts with watermark.",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^more options$"
+            }
+          ],
+          "target": [
+            {
+              "desc": "^(download posts with watermark)(,.*)?$"
+            },
+            {
+              "text": "^(download posts with watermark)$"
+            }
+          ]
+        },
+        {
+          "id": "audience_18",
+          "label": "18+ only (Audience controls)",
+          "description": "More options → Audience controls: only people 18 and older can see it.",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^more options$"
+            }
+          ],
+          "target": [
+            {
+              "desc": "^(audience controls)(,.*)?$"
+            },
+            {
+              "text": "^(audience controls)$"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "instagram",
+      "label": "Instagram",
+      "packages": [
+        "com.instagram.android"
+      ],
+      "shareComponents": [
+        "com.instagram.android/com.instagram.share.handleractivity.ReelShareHandlerActivity",
+        "com.instagram.android/com.instagram.share.handleractivity.ShareHandlerActivity"
+      ],
+      "photoShareComponents": [
+        "com.instagram.android/com.instagram.share.handleractivity.ShareHandlerActivity"
+      ],
+      "media": {
+        "photos": true,
+        "videos": true,
+        "mixed": true,
+        "maxItems": 20,
+        "maxVideos": 20
+      },
+      "choose": [
+        {
+          "button": "^(just once|once)$"
+        }
+      ],
+      "post": [
+        {
+          "button": "^share$"
+        }
+      ],
+      "options": [
+        {
+          "id": "share_to_facebook",
+          "label": "Also share to Facebook",
+          "type": "switch",
+          "target": [
+            {
+              "text": "^(also )?(share|recommend) (to|on) facebook$"
+            }
+          ]
+        },
+        {
+          "id": "ai_label",
+          "label": "AI label",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^(more options|advanced settings)$"
+            }
+          ],
+          "target": [
+            {
+              "text": "^(add )?ai label$"
+            }
+          ]
+        },
+        {
+          "id": "hide_likes",
+          "label": "Hide like and view counts",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^(more options|advanced settings)$"
+            }
+          ],
+          "target": [
+            {
+              "text": "^hide (like and view counts|likes and views)( on this reel)?$"
+            }
+          ]
+        },
+        {
+          "id": "turn_off_comments",
+          "label": "Turn off commenting",
+          "type": "switch",
+          "open": [
+            {
+              "button": "^(more options|advanced settings)$"
+            }
+          ],
+          "target": [
+            {
+              "text": "^turn off commenting$"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "facebook",
+      "label": "Facebook",
+      "packages": [
+        "com.facebook.katana"
+      ],
+      "shareComponents": [
+        "com.facebook.katana/com.facebook.composer.shareintent.ImplicitShareIntentHandlerDefaultAlias"
+      ],
+      "media": {
+        "photos": true,
+        "videos": true,
+        "mixed": true,
+        "maxItems": 20,
+        "maxVideos": 10
+      },
+      "choose": [
+        {
+          "button": "^(news feed|feed|facebook|reel)$"
+        },
+        {
+          "button": "^(just once|once)$"
+        }
+      ],
+      "post": [
+        {
+          "button": "^(post|share|share now|publish)$"
+        }
+      ],
+      "options": [
+        {
+          "id": "audience",
+          "label": "Audience",
+          "description": "Who sees the post. Set on the 'Public / Friends' button under your name.",
+          "type": "choice",
+          "open": [
+            {
+              "desc": ".*(privacy|audience|sharing with).*"
+            },
+            {
+              "button": "^(public|friends|only me)$"
+            }
+          ],
+          "choices": [
+            {
+              "value": "public",
+              "label": "Public",
+              "select": [
+                {
+                  "button": "^public.*"
+                }
+              ]
+            },
+            {
+              "value": "friends",
+              "label": "Friends",
+              "select": [
+                {
+                  "button": "^friends( on facebook)?$"
+                }
+              ]
+            },
+            {
+              "value": "only_me",
+              "label": "Only me",
+              "select": [
+                {
+                  "button": "^only me$"
+                }
+              ]
+            }
+          ],
+          "close": [
+            {
+              "button": "^(done|save)$"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

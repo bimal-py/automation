@@ -6,9 +6,10 @@
   - flagReportViewIds: get resource ids like com.instagram.android:id/caption_input
   - canPerformGestures: tap by coordinates when a button refuses ACTION_CLICK
   - canTakeScreenshot: save a screenshot when a run fails (Android 11+)
+  - typeViewClicked: see which answer you tap when an app asks something new
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged|typeViewClicked"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews"
     android:canPerformGestures="true"

@@ -59,4 +59,15 @@ object AppColors {
 
     /** The dim layer behind dialogs and the popup loader. */
     val scrim = Color(0x66000000)
+
+    // ── Social app brands (same in light and dark: they are logos) ───────────
+    val tiktokInk = Color(0xFF111111)
+    val tiktokCyan = Color(0xFF25F4EE)
+    val tiktokRed = Color(0xFFFE2C55)
+    val instagramYellow = Color(0xFFFEDA75)
+    val instagramOrange = Color(0xFFFA7E1E)
+    val instagramPink = Color(0xFFD62976)
+    val instagramPurple = Color(0xFF962FBF)
+    val instagramBlue = Color(0xFF4F5BD5)
+    val facebookBlue = Color(0xFF1877F2)
 }

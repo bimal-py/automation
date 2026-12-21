@@ -11,10 +11,11 @@ data class PostRunStateEntity(
     val headline: String = "",
     /** Extra line, e.g. "App says: Checking for copyright issues. Gives up in 92s". */
     val detail: String = "",
-    /** 0..1 while converting the video or counting down, else null. */
+    /** 0..1 while converting a video or counting down, else null. */
     val progress: Float? = null,
-    val video: TaskStatus = TaskStatus.WAITING,
-    val videoNote: String = "",
+    /** Preparing the photos and videos. */
+    val media: TaskStatus = TaskStatus.WAITING,
+    val mediaNote: String = "",
     val platforms: List<PlatformProgressEntity> = emptyList(),
     /** The log, newest last (also written to log.txt). */
     val steps: List<PostStepEntity> = emptyList(),
@@ -23,11 +24,11 @@ data class PostRunStateEntity(
     val runDir: String? = null,
     val error: String? = null,
 ) {
-    val isRunning: Boolean get() = phase == RunPhase.PREPARING_VIDEO || phase == RunPhase.POSTING
+    val isRunning: Boolean get() = phase == RunPhase.PREPARING_MEDIA || phase == RunPhase.POSTING
     val isFinished: Boolean get() = phase == RunPhase.FINISHED || phase == RunPhase.CANCELLED
 }
 
-enum class RunPhase { IDLE, PREPARING_VIDEO, POSTING, FINISHED, CANCELLED }
+enum class RunPhase { IDLE, PREPARING_MEDIA, POSTING, FINISHED, CANCELLED }
 
 enum class TaskStatus { WAITING, RUNNING, DONE, FAILED, SKIPPED }
 

@@ -25,6 +25,22 @@ class UiNode(val info: AccessibilityNodeInfo) {
     val isFocused: Boolean get() = info.isFocused
     val isEditable: Boolean get() = info.isEditable
     val isVisible: Boolean get() = info.isVisibleToUser
+    val isScrollable: Boolean get() = info.isScrollable
+
+    /**
+     * On / off for a switch, checkbox or radio button; null when this element
+     * has no such state. Some apps only say it in words ("On", "Not checked").
+     */
+    @Suppress("DEPRECATION") // isChecked: the replacement (getChecked) is Android 16+ only
+    val checkedState: Boolean?
+        get() {
+            if (info.isCheckable) return info.isChecked
+            return when (info.stateDescription?.toString()?.trim()?.lowercase()) {
+                "on", "checked", "selected", "enabled" -> true
+                "off", "not checked", "unchecked", "not selected", "disabled" -> false
+                else -> null
+            }
+        }
 
     val bounds: Rect get() = Rect().also { info.getBoundsInScreen(it) }
 

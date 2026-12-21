@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.random.Random
@@ -39,6 +41,9 @@ import kotlin.random.Random
 class UiDriver internal constructor(private val service: AutoPostAccessibilityService) {
 
     private val ownPackage = service.packageName
+
+    /** False once accessibility was switched off (by you, a reinstall, or the phone). */
+    val isConnected: Boolean get() = service.isConnected
 
     // ---------------------------------------------------------------- reading
 
@@ -81,6 +86,62 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
         return null
     }
 
+    /**
+     * Like [find], but scrolls the screen (or the open sheet) down to look
+     * further, at most [maxScrolls] times. Null if it never showed up.
+     */
+    suspend fun findScrolling(selectors: List<Selector>, maxScrolls: Int = 4): UiNode? {
+        for (attempt in 0..maxScrolls) {
+            val screen = nodes()
+            find(selectors, screen)?.let { return it }
+            if (attempt == maxScrolls || !scrollForward(screen)) return null
+            pause(500, 900)
+        }
+        return null
+    }
+
+    /** Scrolls the biggest scrollable area (the sheet or the page) down. False if nothing could scroll. */
+    fun scrollForward(onScreen: List<UiNode> = nodes()): Boolean {
+        val area = onScreen
+            .filter { it.isVisible && it.isScrollable }
+            .maxByOrNull { it.bounds.let { b -> b.width().toLong() * b.height() } }
+            ?: return false
+        return area.info.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+    }
+
+    /**
+     * The on/off switch that belongs to [label] ("Allow comments"): the label
+     * itself, or the switch on the same row. Looks in the label's parent, then
+     * grandparent..., and takes the switch closest to the label's row.
+     */
+    fun switchFor(label: UiNode): UiNode? {
+        if (label.checkedState != null) return label
+        val row = label.bounds
+        var parent = label.info.parent
+        repeat(4) {
+            val container = parent ?: return null
+            val best = descendants(container)
+                .map(::UiNode)
+                .filter { it.isVisible && it.checkedState != null }
+                .filter { val b = it.bounds; b.centerY() in (row.top - ROW_SLACK_PX)..(row.bottom + ROW_SLACK_PX) }
+                .minByOrNull { kotlin.math.abs(it.bounds.centerY() - row.centerY()) }
+            if (best != null) return best
+            parent = container.parent
+        }
+        return null
+    }
+
+    private fun descendants(root: AccessibilityNodeInfo, limit: Int = 300): List<AccessibilityNodeInfo> {
+        val out = ArrayList<AccessibilityNodeInfo>()
+        val stack = ArrayDeque<AccessibilityNodeInfo>().apply { addLast(root) }
+        while (stack.isNotEmpty() && out.size < limit) {
+            val n = stack.removeLast()
+            out += n
+            for (i in 0 until n.childCount) n.getChild(i)?.let { stack.addLast(it) }
+        }
+        return out
+    }
+
     /** Package of the app in front (like `d.app_current()["package"]`). */
     fun currentPackage(): String {
         val top = runCatching { service.windows }.getOrNull().orEmpty()
@@ -92,8 +153,15 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
     /** "ReelShareActivity", or the package if the screen has no activity name. */
     fun screenName(): String = service.lastScreenClass.substringAfterLast('.').ifBlank { currentPackage() }
 
+    /**
+     * A keyboard is really on screen. Gboard can keep an empty keyboard window
+     * after hiding, so a window only counts if it has some height.
+     */
     fun keyboardShown(): Boolean = runCatching { service.windows }.getOrNull().orEmpty()
-        .any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        .any { w ->
+            w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                Rect().also(w::getBoundsInScreen).height() > MIN_KEYBOARD_HEIGHT_PX
+        }
 
     /** Labels of the tappable things on screen, e.g. [Next, Audio, Text]. */
     fun screenButtons(limit: Int = 8, onScreen: List<UiNode> = nodes()): List<String> = onScreen
@@ -130,7 +198,7 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
     // ---------------------------------------------------------------- acting
 
     /** Taps the element: ACTION_CLICK on it or its nearest clickable parent, else a finger tap. */
-    fun click(node: UiNode): Boolean {
+    suspend fun click(node: UiNode): Boolean {
         var current: AccessibilityNodeInfo? = node.info
         var depth = 0
         while (current != null && depth < 6) {
@@ -145,13 +213,36 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
         return tap(b.exactCenterX(), b.exactCenterY())
     }
 
-    /** A real finger-like tap at screen coordinates. */
-    fun tap(x: Float, y: Float): Boolean {
+    /**
+     * A real finger-like tap at screen coordinates. Our full-screen loader
+     * would catch it, so the loader lets touches through just for this tap.
+     */
+    suspend fun tap(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
             .build()
-        return service.dispatchGesture(gesture, null, null)
+        service.overlay.setPassThrough(true)
+        try {
+            // The window change needs a frame or two to reach Android's touch system.
+            delay(150)
+            return withTimeoutOrNull(2000) {
+                suspendCancellableCoroutine { cont ->
+                    val callback = object : AccessibilityService.GestureResultCallback() {
+                        override fun onCompleted(gestureDescription: GestureDescription?) {
+                            if (cont.isActive) cont.resume(true)
+                        }
+
+                        override fun onCancelled(gestureDescription: GestureDescription?) {
+                            if (cont.isActive) cont.resume(false)
+                        }
+                    }
+                    if (!service.dispatchGesture(gesture, callback, null) && cont.isActive) cont.resume(false)
+                }
+            } ?: false
+        } finally {
+            service.overlay.setPassThrough(false)
+        }
     }
 
     fun back() = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
@@ -159,9 +250,16 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
 
     /** Closes the keyboard (and hashtag suggestions) without leaving the screen. */
     suspend fun hideKeyboard() {
-        if (keyboardShown()) {
-            back()
-            pause(500, 1000)
+        if (!keyboardShown()) return
+        back()
+        // Wait until it is really gone: pressing Back again on a post screen
+        // opens the app's "Discard / Save draft" menu (seen in TikTok).
+        repeat(KEYBOARD_GONE_CHECKS) {
+            delay(150)
+            if (!keyboardShown()) {
+                pause(300, 500)
+                return
+            }
         }
     }
 
@@ -216,17 +314,26 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
         service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let(::UiNode)?.takeIf { it.isEditable }
 
     /**
-     * Opens [packageName] with the video attached, like Android's share sheet
-     * would. [component] ("pkg/full.ActivityName") picks an exact screen, such
-     * as Instagram Reels, so the app does not ask "Feed or Reels?".
+     * Opens [packageName] with the photos / videos attached, like Android's
+     * share sheet would (one item: SEND, several: SEND_MULTIPLE).
+     * [component] ("pkg/full.ActivityName") picks an exact screen, such as
+     * Instagram Reels, so the app does not ask "Feed or Reels?".
      */
-    suspend fun share(uri: String, mime: String, packageName: String, component: String?) =
+    suspend fun share(items: List<SharedItem>, packageName: String, component: String?) =
         withContext(Dispatchers.Main) {
-            val video = Uri.parse(uri)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = mime
-                putExtra(Intent.EXTRA_STREAM, video)
-                clipData = ClipData.newRawUri("video", video)
+            val uris = items.map { Uri.parse(it.uri) }
+            val single = uris.size == 1
+            val intent = Intent(if (single) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+                if (single) {
+                    putExtra(Intent.EXTRA_STREAM, uris.first())
+                } else {
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                }
+                type = shareType(items.map { it.mime })
+                // ClipData carries the read permission for every item, not only the first.
+                clipData = ClipData.newRawUri("media", uris.first()).also { clip ->
+                    uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+                }
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 val target = component?.let(ComponentName::unflattenFromString)
                 if (target != null) setComponent(target) else setPackage(packageName)
@@ -288,11 +395,31 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
         }
     }
 
-    /** The floating status pill on top of other apps. */
-    fun showStatus(title: String, detail: String? = null) = service.overlay.show(title, detail)
+    /**
+     * The full-screen loader on top of other apps. It blocks the user's taps;
+     * [onStop] adds its Stop button, [progress] (0..1) a thin bar.
+     */
+    fun showStatus(title: String, detail: String? = null, progress: Float? = null, onStop: (() -> Unit)? = null) =
+        service.overlay.show(title, detail, progress, onStop)
     fun hideStatus() = service.overlay.hide()
 
+    /** While on, the person can tap the app under our loader (to answer a question the app asks). */
+    fun letPersonTap(on: Boolean) = service.overlay.setPassThrough(on)
+
+    /** The label of the last button the person tapped after [sinceUptimeMs], or null. */
+    fun lastTapSince(sinceUptimeMs: Long): String? =
+        service.lastTap?.takeIf { it.second >= sinceUptimeMs }?.first
+
     companion object {
+        /** How far above / below a label its switch may sit and still count as "the same row". */
+        private const val ROW_SLACK_PX = 60
+
+        /** A keyboard window shorter than this is a hidden leftover, not a keyboard. */
+        private const val MIN_KEYBOARD_HEIGHT_PX = 100
+
+        /** After Back, check this many times (150 ms apart) that the keyboard went away. */
+        private const val KEYBOARD_GONE_CHECKS = 12
+
         val STATUS_WORDS = Regex("(checking|processing|preparing|uploading|copyright|loading)", RegexOption.IGNORE_CASE)
 
         /** Random human-like pause (the Mac tool's `pause()`). */
@@ -301,4 +428,19 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
         /** Text without spaces / line breaks, so formatting differences don't matter. */
         fun squash(s: String): String = s.replace(Regex("\\s+"), "")
     }
+}
+
+/** One file to hand to an app: its content:// uri and exact type ("video/mp4", "image/jpeg"). */
+data class SharedItem(val uri: String, val mime: String)
+
+/**
+ * The share's type: the exact type when all items have the same one (Instagram
+ * ignores the "any video" wildcard for a single video), else the "any image" or
+ * "any video" wildcard, else "anything" for photos and videos together.
+ */
+fun shareType(mimes: List<String>): String = when {
+    mimes.distinct().size == 1 -> mimes.first()
+    mimes.all { it.startsWith("image/") } -> "image/*"
+    mimes.all { it.startsWith("video/") } -> "video/*"
+    else -> "*/*"
 }
