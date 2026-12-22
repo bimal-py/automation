@@ -184,8 +184,13 @@ class PostingEngine(
         driver.home()
         pause()
         if (spec.openFirst) openFirst(name, pkg)
-        driver.share(items, pkg, component, caption = text.takeIf { spec.captionInShare })
-        if (spec.captionInShare) report.log(StepLevel.INFO, "$name has no caption box on this route: the caption was sent with the share")
+        val textInShare = spec.captionInShare && spec.captionAfter == null
+        driver.share(items, pkg, component, caption = text.takeIf { textInShare })
+        when {
+            spec.captionAfter != null -> report.log(StepLevel.INFO, "$name has no caption box before saving: the caption is added to the saved post afterwards")
+            textInShare -> report.log(StepLevel.INFO, "$name has no caption box on this route: the caption was sent with the share")
+        }
+        captionText = text
         pause(2000, 3000)
 
         // Apps take a different path for each of these, so each is remembered on its own.
@@ -288,7 +293,11 @@ class PostingEngine(
                 driver.hideKeyboard()
                 val button = driver.find(spec.postButton) ?: aliasPost(driver.nodes()) ?: postButton
                 val (shot, dump) = recorder.saveDebug(driver, "${spec.id.key}_ready")
-                val captionNote = if (spec.captionInShare) "caption sent with the share" else "caption typed"
+                val captionNote = when {
+                    spec.captionAfter != null -> "caption comes after saving"
+                    spec.captionInShare -> "caption sent with the share"
+                    else -> "caption typed"
+                }
                 report.log(StepLevel.OK, "ready to post: $captionNote, '${button.label}' button found")
                 learn("post", button.label)
                 if (!job.live) return stopDryRun(spec, job, pkg, kind, appVersion, button.label, shot, dump)
@@ -703,8 +712,14 @@ class PostingEngine(
                     (spec.captionInShare || driver.find(spec.captionField, now) != null)) ||
                     (hidesElements(now, pkg) && wordFor(spec.postButton, readScreenWords()) != null)
                 )
-            val question = behindPopup ?: if (onPostScreen) null else findQuestion(now, pkg)
+            // The app says it took the post (Pinterest: "Saved to AutoPost test"): nothing left to answer.
+            val saidPosted = if (spec.posted.isEmpty()) null else driver.find(spec.posted, now)
+            val question = behindPopup ?: if (onPostScreen || saidPosted != null) null else findQuestion(now, pkg)
             when {
+                saidPosted != null -> {
+                    report.log(StepLevel.OK, "$name shows '${saidPosted.label}'")
+                    clearChecks = 2
+                }
                 onPostScreen -> {
                     clearChecks = 0
                     personAnswer?.let { (q, tapped) ->
@@ -755,12 +770,71 @@ class PostingEngine(
                 }
             }
             pause(1500, 2500) // let the app show its upload progress for the screenshot
+            var detail = "posted"
+            if (spec.captionAfter != null) {
+                val problem = addCaptionAfter(spec, pkg, name)
+                if (problem == null) {
+                    report.log(StepLevel.OK, "caption added to the saved post")
+                } else {
+                    report.log(StepLevel.WARN, "posted, but the caption was NOT added: $problem. Add it in $name yourself.")
+                    detail = "posted without caption ($problem)"
+                }
+            }
             val (after, afterDump) = recorder.saveDebug(driver, "${spec.id.key}_after")
             rememberPath(spec, kind, appVersion)
             driver.home()
-            return PostResultEntity(spec.id, PostStatus.POSTED, "posted", 0.0, after, afterDump)
+            return PostResultEntity(spec.id, PostStatus.POSTED, detail, 0.0, after, afterDump)
         }
         return fail(spec, "$name did not finish the post within ${job.postWaitSeconds}s after tapping Post (still on its post screen)")
+    }
+
+    /** The caption of the post being made (for [addCaptionAfter]). */
+    private var captionText = ""
+
+    /**
+     * Pinterest: the share route has no caption box, so the caption is added by
+     * editing the saved Pin (open it → More actions → Edit → Description → Done).
+     * Null when it worked, else why not. Only taps what platforms.json names.
+     */
+    private suspend fun addCaptionAfter(spec: PlatformSpec, pkg: String, name: String): String? {
+        val steps = spec.captionAfter ?: return null
+        if (captionText.isBlank()) return null
+        report.status("$name · adding the caption")
+        for ((i, step) in steps.open.withIndex()) {
+            if (driver.currentPackage() != pkg) return "$name was closed"
+            val node = waitFind(step, CAPTION_AFTER_WAIT_MS) ?: return "step ${i + 1} (${step.firstOrNull()?.describe()}) was not on screen"
+            report.log(StepLevel.STEP, "caption: tap '${node.label.ifBlank { step.first().describe() }}'")
+            driver.click(node)
+            pause()
+            driver.waitForIdle()
+        }
+        val box = waitFind(steps.box, CAPTION_AFTER_WAIT_MS) ?: return "the caption box was not found"
+        var caption = captionText
+        if (steps.maxLength > 0 && caption.length > steps.maxLength) {
+            caption = caption.take(steps.maxLength)
+            report.log(StepLevel.WARN, "caption cut to ${steps.maxLength} characters ($name's limit)")
+        }
+        if (!driver.typeInto(box, caption)) return "the caption did not appear in the box"
+        driver.hideKeyboard()
+        val save = waitFind(steps.save, CAPTION_AFTER_WAIT_MS) ?: return "the save button was not found"
+        report.log(StepLevel.STEP, "caption: tap '${save.label}'")
+        driver.click(save)
+        // Saved when the edit screen closes.
+        repeat(8) {
+            delay(500)
+            if (driver.find(steps.save) == null) return null
+        }
+        return "the edit screen stayed open after '${save.label}'"
+    }
+
+    /** Waits up to [timeoutMs] for one of [selectors] to show. */
+    private suspend fun waitFind(selectors: List<Selector>, timeoutMs: Long): UiNode? {
+        val until = SystemClock.elapsedRealtime() + timeoutMs
+        while (true) {
+            driver.find(selectors)?.let { return it }
+            if (SystemClock.elapsedRealtime() >= until) return null
+            delay(500)
+        }
     }
 
     /** [nodes] without the ones covering more than a third of the screen (players, backdrops). */
@@ -1444,6 +1518,8 @@ class PostingEngine(
 
         /** After this long on one screen the loader offers "Don't wait: ask me now". */
         const val OFFER_SKIP_AFTER_MS = 3_000L
+        /** How long each "caption after saving" step may take to show. */
+        const val CAPTION_AFTER_WAIT_MS = 8_000L
         /** How often a screen that hides its elements is read from a screenshot. */
         const val HIDDEN_READ_EVERY_MS = 2_500L
 

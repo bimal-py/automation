@@ -56,11 +56,29 @@ data class PlatformModel(
      * caption is sent with the shared photo instead, and the run goes straight to "post".
      */
     val captionInShare: Boolean = false,
+    /** What the app shows once it took the post ("Saved to <board>"): the run counts as posted. */
+    val posted: List<SelectorModel> = emptyList(),
+    /** Apps without a caption box before posting (Pinterest): add the caption by editing the saved post. */
+    val captionAfter: CaptionAfterModel? = null,
     /** Leave out to use common.dismiss. */
     val dismiss: List<SelectorModel>? = null,
     val options: List<OptionModel> = emptyList(),
     /** What the app takes in one post. Left out = one photo or one video. */
     val media: MediaRulesModel = MediaRulesModel(),
+)
+
+/**
+ * Adds the caption after the post is saved: tap [open] in order (one tap per
+ * list), type into [box], then tap [save]. If a step is missing, the post stays
+ * up without its caption and the run says so.
+ */
+@Serializable
+data class CaptionAfterModel(
+    val open: List<List<SelectorModel>> = emptyList(),
+    val box: List<SelectorModel> = emptyList(),
+    val save: List<SelectorModel> = emptyList(),
+    /** The box's character limit; longer captions are cut. 0 = no limit. */
+    val maxLength: Int = 0,
 )
 
 @Serializable

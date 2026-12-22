@@ -19,6 +19,7 @@ import com.yhh.autopost.feature.post.domain.entity.PlatformOptionEntity
 import com.yhh.autopost.feature.post.domain.repository.PlatformConfigRepository
 import com.yhh.autopost.feature.post.util.ChoiceSpec
 import com.yhh.autopost.feature.post.util.OptionSpec
+import com.yhh.autopost.feature.post.util.CaptionAfterSpec
 import com.yhh.autopost.feature.post.util.PlatformSpec
 import com.yhh.autopost.feature.post.util.PlatformSpecs
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -153,6 +154,15 @@ class PlatformConfigStore @Inject constructor(
                 dryRunCleanup = p.dryRunCleanup.toSelectors(),
                 dryRunBack = p.dryRunBack.coerceIn(0, 3),
                 captionInShare = p.captionInShare,
+                posted = p.posted.toSelectors(),
+                captionAfter = p.captionAfter?.let { c ->
+                    CaptionAfterSpec(
+                        open = c.open.map { it.toSelectors() },
+                        box = c.box.toSelectors(),
+                        save = c.save.toSelectors(),
+                        maxLength = c.maxLength.coerceAtLeast(0),
+                    )
+                },
                 textBox = textBox,
                 options = p.options.map { it.toSpec() },
                 media = p.media.toEntity(),

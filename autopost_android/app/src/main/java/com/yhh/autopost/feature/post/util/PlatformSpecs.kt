@@ -39,6 +39,10 @@ data class PlatformSpec(
     val dryRunBack: Int = 0,
     /** No caption box: the caption goes along with the share (Pinterest). */
     val captionInShare: Boolean = false,
+    /** Shown by the app once it took the post (Pinterest: "Saved to <board>"). */
+    val posted: List<Selector> = emptyList(),
+    /** Pinterest: the caption is added by editing the saved Pin. */
+    val captionAfter: CaptionAfterSpec? = null,
     /** Every typing box (the last-resort caption box). */
     val textBox: List<Selector> = emptyList(),
     /** Settings the user can choose in the app's "Customize" popup. */
@@ -59,6 +63,14 @@ data class OptionSpec(
     val choices: List<ChoiceSpec>,
     /** Tapped to leave the sheet; empty = press Back. */
     val close: List<Selector>,
+)
+
+/** Taps [open] one by one, types into [box], taps [save]. */
+data class CaptionAfterSpec(
+    val open: List<List<Selector>>,
+    val box: List<Selector>,
+    val save: List<Selector>,
+    val maxLength: Int,
 )
 
 data class ChoiceSpec(val value: String, val label: String, val select: List<Selector>)
