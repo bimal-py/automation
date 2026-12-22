@@ -23,6 +23,8 @@ data class PlatformSpec(
     val photoShareComponents: List<String> = shareComponents,
     /** Share screens for several items at once. */
     val multiShareComponents: List<String> = photoShareComponents,
+    /** Open the app normally before sharing, and wait for it (some apps drop a share while closed). */
+    val openFirst: Boolean = false,
     /** Options to pick if the app (or Android) asks where to share. */
     val choose: List<Selector> = emptyList(),
     val nextButton: List<Selector> = emptyList(),
@@ -31,6 +33,12 @@ data class PlatformSpec(
     /** Answers that finish the post when the app asks "are you sure?" right after Post. */
     val confirm: List<Selector> = emptyList(),
     val dismiss: List<Selector> = emptyList(),
+    /** After a dry run only: back out and throw away AutoPost's own test post. */
+    val dryRunCleanup: List<Selector> = emptyList(),
+    /** After a DRY RUN: press the phone's Back key this many times first (TikTok: once leaves its post screen). */
+    val dryRunBack: Int = 0,
+    /** No caption box: the caption goes along with the share (Pinterest). */
+    val captionInShare: Boolean = false,
     /** Every typing box (the last-resort caption box). */
     val textBox: List<Selector> = emptyList(),
     /** Settings the user can choose in the app's "Customize" popup. */

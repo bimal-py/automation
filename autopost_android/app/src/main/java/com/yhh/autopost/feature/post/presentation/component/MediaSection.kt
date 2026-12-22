@@ -66,6 +66,8 @@ fun MediaSection(
     onAdd: () -> Unit,
     onRemove: (String) -> Unit,
     onMove: (uri: String, by: Int) -> Unit,
+    /** Most items allowed for the ticked apps: the + tile hides at this count. */
+    maxItems: Int = PostUiState.MAX_MEDIA,
 ) {
     val photos = media.count { !it.isVideo }
     val videos = media.count { it.isVideo }
@@ -98,7 +100,7 @@ fun MediaSection(
                         onMove = { by -> onMove(item.uri, by) },
                     )
                 }
-                if (media.size < PostUiState.MAX_MEDIA) {
+                if (media.size < maxItems) {
                     item { AddTile(enabled, onAdd) }
                 }
             }

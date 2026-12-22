@@ -13,7 +13,12 @@
     "Tested on TikTok 48.2 (2026-12-21): photos only → a photo post (swipeable); one video, several videos, or photos + videos → TikTok joins them into ONE video.",
     "confirm: answers that finish the post when the app asks \"are you sure?\" right after Post (TikTok: \"Confirm that Everyone can see your post\" → Confirm). Never Cancel/Discard/Delete. A question that is not listed here is NOT guessed: the run waits for you to answer it on the phone, then remembers your answer (learned/workflows.json, \"answers\").",
     "Instagram 459: after typing the caption of a photo post, the caption sheet stays open over the post screen; its ✓ tick (desc \"Finished\") closes it so Share shows. It is in Instagram's \"next\" after \"Next\", and is only tapped while Share is not on screen.",
-    "Instagram 459 (2026-12-22): ShareHandlerActivity opens the Reel editor for one video and the post editor for one photo (ReelShareHandlerActivity with one item only opens the home feed). Several items: Instagram has switched off its multi-photo share screen (ShareHandlerActivityMultipleFeedAlias is disabled), so several photos/videos become ONE Reel via ReelShareHandlerActivity. The alias stays first in multiShareComponents so it is used again if Instagram turns it back on."
+    "Instagram 459 (2026-12-22): ShareHandlerActivity opens the Reel editor for one video and the post editor for one photo (ReelShareHandlerActivity with one item only opens the home feed). Several items: Instagram has switched off its multi-photo share screen (ShareHandlerActivityMultipleFeedAlias is disabled), so several photos/videos become ONE Reel via ReelShareHandlerActivity. The alias stays first in multiShareComponents so it is used again if Instagram turns it back on (on 2026-12-22 at 12:05 it was on again: several items became one normal swipe post). After Share, Instagram may ask \"Share your posts to Facebook too\" or \"Share to WhatsApp status too?\": confirm answers Not now (AutoPost posts to Facebook itself).",
+    "openFirst: open the app normally and wait for it before sharing. Facebook 591 (2026-12-22) drops a share that arrives while it is closed (the share screen opens and closes, or stays empty); opened first, the same share goes to its New post screen. caption: Facebook's box is \"What's on your mind?\".",
+    "Facebook 591: tapping \"What's on your mind?\" opens a full-screen \"Add text\" editor for the post's text, with Done at the top; \"done\" is in Facebook's next (after \"next\").",
+    "dryRunCleanup (after a DRY RUN only): Facebook keeps an unfinished post and puts the next share into it (the wrong media), so a dry run backs out and discards its own test post: Back (preview) → Close (editor) → DISCARD (\"Discard changes?\"). dryRunBack: the phone's Back key after a dry run (TikTok: once leaves its post screen; without it TikTok reopened the old test post on the next share). And on any app, if the caption box already has text when AutoPost arrives, the run stops: that is an unfinished post from before.",
+    "YouTube (21.50, 2026-12-22): videos only, one per post (several videos would be separate uploads). Shared to Shell_UploadActivity → Shorts editor (Next ×2) → 'Add details'. That screen hides its elements from accessibility apps, so AutoPost reads its words on-device (ML Kit), taps 'Caption your Short' by position, types through the keyboard connection, and finds 'Upload Short'. The caption box is the Short's title (YouTube allows 100 characters). Visibility defaults to Public. Dry-run clean-up: Back → Discard → Exit editor → Continue ('Delete edits?').",
+    "Pinterest (14.47.0, 2026-12-22): one photo per Pin (no videos, no several photos through sharing). Shared to PinItActivity, which is only a 'Save to board' list: no caption box, and tapping a board saves the Pin at once, so the top board row is the 'post' button (Pinterest lists the last-used board first). The caption is sent with the share (captionInShare); whether Pinterest shows it as the description is not confirmed yet. Dry run: stops before the board tap, then Cancel."
   ],
   "common": {
     "textBox": "android\\.widget\\.(EditText|AutoCompleteTextView|MultiAutoCompleteTextView)",
@@ -58,6 +63,7 @@
           "button": "^post( now)?$"
         }
       ],
+      "dryRunBack": 1,
       "confirm": [
         {
           "button": "^(confirm|post anyway|post now)$"
@@ -335,6 +341,11 @@
           "button": "^share$"
         }
       ],
+      "confirm": [
+        {
+          "button": "^not now$"
+        }
+      ],
       "options": [
         {
           "id": "share_to_facebook",
@@ -409,12 +420,26 @@
         "maxItems": 20,
         "maxVideos": 10
       },
+      "openFirst": true,
       "choose": [
         {
           "button": "^(news feed|feed|facebook|reel)$"
         },
         {
           "button": "^(just once|once)$"
+        }
+      ],
+      "caption": [
+        {
+          "text": "^what.?s on your mind\\??$"
+        }
+      ],
+      "next": [
+        {
+          "button": "^next$"
+        },
+        {
+          "button": "^done$"
         }
       ],
       "post": [
@@ -470,6 +495,85 @@
               "button": "^(done|save)$"
             }
           ]
+        }
+      ],
+      "dryRunCleanup": [
+        {
+          "button": "^discard$"
+        },
+        {
+          "button": "^close$"
+        },
+        {
+          "button": "^back$"
+        }
+      ]
+    },
+    {
+      "id": "youtube",
+      "label": "YouTube",
+      "packages": [
+        "com.google.android.youtube"
+      ],
+      "shareComponents": [
+        "com.google.android.youtube/com.google.android.apps.youtube.app.application.Shell_UploadActivity"
+      ],
+      "media": {
+        "photos": false,
+        "videos": true,
+        "mixed": false,
+        "maxItems": 1,
+        "maxVideos": 1
+      },
+      "next": [
+        {
+          "button": "^next$"
+        }
+      ],
+      "post": [
+        {
+          "button": "^(upload|upload short|upload video|post)$"
+        }
+      ],
+      "options": [],
+      "caption": [
+        {
+          "text": "^(caption your short|add a title|create a title|title).*$"
+        }
+      ],
+      "dryRunBack": 1,
+      "dryRunCleanup": [
+        {
+          "desc": "^exit editor$"
+        }
+      ]
+    },
+    {
+      "id": "pinterest",
+      "label": "Pinterest",
+      "packages": [
+        "com.pinterest"
+      ],
+      "shareComponents": [
+        "com.pinterest/com.pinterest.activity.create.PinItActivity"
+      ],
+      "media": {
+        "photos": true,
+        "videos": false,
+        "mixed": false,
+        "maxItems": 1,
+        "maxVideos": 0
+      },
+      "post": [
+        {
+          "viewId": "com.pinterest:id/board_info_wrapper"
+        }
+      ],
+      "options": [],
+      "captionInShare": true,
+      "dryRunCleanup": [
+        {
+          "desc": "^cancel$"
         }
       ]
     }

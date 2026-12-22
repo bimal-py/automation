@@ -50,6 +50,19 @@ data class PostUiState(
     val photoCount: Int get() = media.count { !it.isVideo }
     val videoCount: Int get() = media.count { it.isVideo }
 
+    /** Ticked apps on this phone, with the most items each takes in one post (platforms.json "maxItems"). */
+    private val itemLimits: List<Pair<PlatformId, Int>>
+        get() = PlatformId.entries.filter { it in platforms && it !in notInstalled }
+            .mapNotNull { p -> config.platform(p)?.media?.maxItems?.let { p to it.coerceIn(1, MAX_MEDIA) } }
+
+    /** Most items that can be picked: the lowest limit among the ticked apps. */
+    val maxMedia: Int get() = itemLimits.minOfOrNull { it.second } ?: MAX_MEDIA
+
+    /** "Instagram takes at most 20 in one post", or null when only the overall limit applies. */
+    val mediaLimitNote: String?
+        get() = itemLimits.minByOrNull { it.second }?.takeIf { it.second < MAX_MEDIA }
+            ?.let { (p, n) -> "${p.label} takes at most $n in one post" }
+
     /** "2 photos + 1 video". */
     val mediaSummary: String get() = describeMedia(photoCount, videoCount)
 
@@ -90,7 +103,7 @@ data class PostUiState(
     }
 
     companion object {
-        /** Most items in one post (TikTok's photo mode takes 35; Instagram 20). */
+        /** Most items in one post for any app (TikTok's photo mode takes 35); each app may allow fewer ([maxMedia]). */
         const val MAX_MEDIA = 35
     }
 }

@@ -35,6 +35,8 @@ data class PlatformModel(
     /** Share screens for several items at once (e.g. Instagram's multi-photo post). Left out = photoShareComponents. */
     val multiShareComponents: List<String>? = null,
     val choose: List<SelectorModel> = emptyList(),
+    /** Open the app normally before sharing (Facebook drops a share while it is not running). */
+    val openFirst: Boolean = false,
     /** Leave out to use common.next. */
     val next: List<SelectorModel>? = null,
     /** Leave out to use the caption box built from common.textBox + common.captionHints. */
@@ -42,6 +44,18 @@ data class PlatformModel(
     val post: List<SelectorModel> = emptyList(),
     /** Buttons that finish the post when the app asks "are you sure?" right after Post. */
     val confirm: List<SelectorModel> = emptyList(),
+    /**
+     * After a DRY RUN only: buttons that back out and throw away AutoPost's own
+     * test post, in priority order (e.g. Discard, Close, Back). Without it the app
+     * may bring the unfinished test post back on the next share.
+     */
+    val dryRunCleanup: List<SelectorModel> = emptyList(),
+    val dryRunBack: Int = 0,
+    /**
+     * The app has no caption box on its share route (Pinterest: a board list). The
+     * caption is sent with the shared photo instead, and the run goes straight to "post".
+     */
+    val captionInShare: Boolean = false,
     /** Leave out to use common.dismiss. */
     val dismiss: List<SelectorModel>? = null,
     val options: List<OptionModel> = emptyList(),

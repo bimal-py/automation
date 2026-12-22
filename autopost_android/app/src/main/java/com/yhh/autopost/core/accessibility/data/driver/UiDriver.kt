@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Display
@@ -62,6 +63,32 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
                 val pkg = it.packageName?.toString().orEmpty()
                 pkg != ownPackage && !pkg.startsWith("com.android.systemui")
             }
+    }
+
+    /** One line per window, for the debug remote: why a screen may read as empty. */
+    fun describeWindows(): List<String> = runCatching { service.windows }.getOrNull().orEmpty().flatMap { w ->
+        val root = w.root
+        val lines = mutableListOf<String>()
+        var count = 0
+        var visible = 0
+        root?.let {
+            val stack = ArrayDeque<AccessibilityNodeInfo>().apply { addLast(it) }
+            while (stack.isNotEmpty() && count < 4000) {
+                val n = stack.removeLast()
+                count++
+                if (n.isVisibleToUser) visible++
+                if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION && count <= 12) {
+                    val b = android.graphics.Rect().also(n::getBoundsInScreen)
+                    lines += "    ${n.className?.toString()?.substringAfterLast('.')} " +
+                        "${n.viewIdResourceName?.substringAfter(":id/") ?: "-"} kids=${n.childCount} $b"
+                }
+                for (i in n.childCount - 1 downTo 0) n.getChild(i)?.let(stack::addLast)
+            }
+        }
+        listOf(
+            "window '${w.title}' type=${w.type} layer=${w.layer} root=${root?.packageName ?: "NONE"} " +
+                "children=${root?.childCount} nodes=$count visible=$visible",
+        ) + lines
     }
 
     /** Every element on screen, in reading order (top window first). */
@@ -245,6 +272,13 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
         }
     }
 
+    /** Opens [packageName] the way its launcher icon does. False if it has no launcher screen. */
+    fun openApp(packageName: String): Boolean {
+        val intent = service.packageManager.getLaunchIntentForPackage(packageName) ?: return false
+        service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return true
+    }
+
     fun back() = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
     fun home() = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
 
@@ -310,7 +344,36 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
         return landed()
     }
 
-    private fun focusedTextBox(): UiNode? =
+    /**
+     * Types like a keyboard into whatever box has the keyboard open, replacing
+     * its text. For apps that hide their text boxes from accessibility (YouTube's
+     * "Add details"), where [typeInto] has no box to act on. Android 13+.
+     * True if the box now starts with [text].
+     */
+    suspend fun typeWithKeyboard(text: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        var connection = service.inputMethod?.currentInputConnection
+        // The keyboard connection arrives a moment after the box is tapped.
+        repeat(KEYBOARD_GONE_CHECKS) {
+            if (connection != null) return@repeat
+            delay(150)
+            connection = service.inputMethod?.currentInputConnection
+        }
+        val ic = connection ?: return false
+        ic.performContextMenuAction(android.R.id.selectAll)
+        ic.commitText(text, 1, null)
+        pause()
+        val now = ic.getSurroundingText(MAX_CAPTION_CHECK, MAX_CAPTION_CHECK, 0)?.text?.toString().orEmpty()
+        return squash(text).take(15) in squash(now)
+    }
+
+    /** Debug: what holds the keyboard focus, editable or not. */
+    fun describeFocus(): String = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let {
+        "${it.className} ${it.viewIdResourceName} editable=${it.isEditable} text='${it.text}'"
+    } ?: "NONE"
+
+    /** The text box that has the keyboard, even on screens that hide their other elements. */
+    fun focusedTextBox(): UiNode? =
         service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let(::UiNode)?.takeIf { it.isEditable }
 
     /**
@@ -319,7 +382,7 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
      * [component] ("pkg/full.ActivityName") picks an exact screen, such as
      * Instagram Reels, so the app does not ask "Feed or Reels?".
      */
-    suspend fun share(items: List<SharedItem>, packageName: String, component: String?) =
+    suspend fun share(items: List<SharedItem>, packageName: String, component: String?, caption: String? = null) =
         withContext(Dispatchers.Main) {
             val uris = items.map { Uri.parse(it.uri) }
             val single = uris.size == 1
@@ -330,6 +393,8 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
                     putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
                 }
                 type = shareType(items.map { it.mime })
+                // For apps without a caption box (Pinterest), the share's own text.
+                if (caption != null) putExtra(Intent.EXTRA_TEXT, caption)
                 // ClipData carries the read permission for every item, not only the first.
                 clipData = ClipData.newRawUri("media", uris.first()).also { clip ->
                     uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
@@ -403,6 +468,36 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
         service.overlay.show(title, detail, progress, onStop)
     fun hideStatus() = service.overlay.hide()
 
+    /**
+     * Asks the person in the loader: one button per option, and a box around
+     * [highlight] on the app. Read the answer with [loaderAnswer]; end with [clearLoaderQuestion].
+     */
+    fun askInLoader(options: List<String>, highlight: Rect?) =
+        service.overlay.ask(options, listOfNotNull(highlight?.let { ProgressOverlay.Mark(it) }))
+
+    /** Like [askInLoader], with numbered boxes around several buttons and a custom [hint] line. */
+    fun askInLoader(options: List<String>, marks: List<ProgressOverlay.Mark>, hint: String) =
+        service.overlay.ask(options, marks, hint)
+
+    /** The option tapped in the loader (its index), or null. */
+    fun loaderAnswer(): Int? = service.overlay.answer
+
+    fun clearLoaderQuestion() = service.overlay.clearAsk()
+
+    /** The whole screen as a picture, without our loader in it (Android 11+). Null if Android refused. */
+    suspend fun capture(): Bitmap? {
+        service.overlay.setHiddenForCapture(true)
+        delay(200)
+        try {
+            return captureOnce() ?: run {
+                delay(1000)
+                captureOnce()
+            }
+        } finally {
+            service.overlay.setHiddenForCapture(false)
+        }
+    }
+
     /** While on, the person can tap the app under our loader (to answer a question the app asks). */
     fun letPersonTap(on: Boolean) = service.overlay.setPassThrough(on)
 
@@ -419,11 +514,13 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
 
         /** After Back, check this many times (150 ms apart) that the keyboard went away. */
         private const val KEYBOARD_GONE_CHECKS = 12
+        /** Characters read back around the cursor to check a caption landed. */
+        private const val MAX_CAPTION_CHECK = 2200
 
-        val STATUS_WORDS = Regex("(checking|processing|preparing|uploading|copyright|loading)", RegexOption.IGNORE_CASE)
+        val STATUS_WORDS = Regex("(checking|processing|preparing|uploading|copyright|loading|syncing|saving|exporting)", RegexOption.IGNORE_CASE)
 
         /** Random human-like pause (the Mac tool's `pause()`). */
-        suspend fun pause(minMs: Long = 800, maxMs: Long = 1600) = delay(Random.nextLong(minMs, maxMs + 1))
+        suspend fun pause(minMs: Long = 600, maxMs: Long = 1200) = delay(Random.nextLong(minMs, maxMs + 1))
 
         /** Text without spaces / line breaks, so formatting differences don't matter. */
         fun squash(s: String): String = s.replace(Regex("\\s+"), "")

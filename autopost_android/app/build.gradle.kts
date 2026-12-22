@@ -68,6 +68,8 @@ dependencies {
     implementation(libs.androidx.media3.common)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
+    // Reads words on screenshots, on the phone (Google ML Kit via Play services: free, no API key).
+    implementation(libs.mlkit.text.recognition)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

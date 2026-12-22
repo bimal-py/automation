@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.Icon
@@ -33,6 +34,8 @@ fun PlatformBadge(id: PlatformId, modifier: Modifier = Modifier, size: Dp = 40.d
             listOf(AppColors.instagramYellow, AppColors.instagramOrange, AppColors.instagramPink, AppColors.instagramPurple, AppColors.instagramBlue),
         )
         PlatformId.FACEBOOK -> SolidColor(AppColors.facebookBlue)
+        PlatformId.YOUTUBE -> SolidColor(AppColors.youtubeRed)
+        PlatformId.PINTEREST -> SolidColor(AppColors.pinterestRed)
     }
     Box(
         modifier.size(size).background(background, RoundedCornerShape(size * 0.28f)),
@@ -47,8 +50,9 @@ fun PlatformBadge(id: PlatformId, modifier: Modifier = Modifier, size: Dp = 40.d
                 Icon(Icons.Outlined.MusicNote, null, Modifier.size(glyph), tint = Color.White)
             }
             PlatformId.INSTAGRAM -> Icon(Icons.Outlined.CameraAlt, null, Modifier.size(glyph), tint = Color.White)
-            PlatformId.FACEBOOK -> Text(
-                "f",
+            PlatformId.YOUTUBE -> Icon(Icons.Filled.PlayArrow, null, Modifier.size(glyph), tint = Color.White)
+            PlatformId.FACEBOOK, PlatformId.PINTEREST -> Text(
+                if (id == PlatformId.FACEBOOK) "f" else "P",
                 color = Color.White,
                 style = TextStyle(fontSize = (size.value * 0.6f).sp, fontWeight = FontWeight.Black),
             )

@@ -14,13 +14,19 @@ data class PostJobEntity(
     /** After tapping Post, wait at most this long for the app to leave its post screen (`--post-wait`). */
     val postWaitSeconds: Int = 40,
     /** Pause between two apps (`--gap`). */
-    val gapSeconds: Int = 10,
+    val gapSeconds: Int = 5,
     /** Per app: option id → value, from the app's "Customize" popup. Missing = leave as the app has it. */
     val options: Map<PlatformId, Map<String, String>> = emptyMap(),
     /** Per app: its own caption instead of [caption] (hashtags are still added). */
     val captionOverrides: Map<PlatformId, String> = emptyMap(),
     /** Testing only (debug test trigger): try the app even if platforms.json says it can't take these items. */
     val ignoreMediaRules: Boolean = false,
+    /** Testing only (debug test trigger): act as if nothing was learned yet (no remembered steps or taps). */
+    val ignoreMemory: Boolean = false,
+    /** Testing only (debug test trigger): AutoPost doesn't guess; unknown screens go straight to "which numbered button?". */
+    val alwaysAsk: Boolean = false,
+    /** Testing only (debug test trigger): a dry run leaves the post screen open (no clean-up, no Home). */
+    val keepOpen: Boolean = false,
 ) {
     val photoCount: Int get() = media.count { !it.isVideo }
     val videoCount: Int get() = media.count { it.isVideo }

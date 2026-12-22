@@ -18,6 +18,9 @@ data class PostJobModel(
     /** app key → caption. */
     val captionOverrides: Map<String, String> = emptyMap(),
     val ignoreMediaRules: Boolean = false,
+    val ignoreMemory: Boolean = false,
+    val alwaysAsk: Boolean = false,
+    val keepOpen: Boolean = false,
 )
 
 @Serializable

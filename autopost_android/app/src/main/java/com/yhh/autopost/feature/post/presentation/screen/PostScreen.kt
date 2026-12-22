@@ -157,7 +157,8 @@ private fun PostContent(state: PostUiState, snackbar: SnackbarHostState, actions
     var customizing by rememberSaveable { mutableStateOf<PlatformId?>(null) }
     // "Files": Android's own picker, for anything the grid doesn't show. Photos and videos, several at once.
     val pickFiles = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickMultipleVisualMedia(PostUiState.MAX_MEDIA),
+        // Android's picker needs a limit of at least 2; a lower app limit is applied after picking.
+        ActivityResultContracts.PickMultipleVisualMedia(state.maxMedia.coerceAtLeast(2)),
     ) { uris -> if (uris.isNotEmpty()) actions.onMediaPicked(uris.map { it.toString() }) }
     val editable = !state.run.isRunning
 
@@ -216,6 +217,7 @@ private fun PostContent(state: PostUiState, snackbar: SnackbarHostState, actions
                 onAdd = { showGallery = true },
                 onRemove = actions.onMediaRemove,
                 onMove = actions.onMediaMove,
+                maxItems = state.maxMedia,
             )
             CaptionSection(
                 caption = state.caption,
@@ -243,7 +245,8 @@ private fun PostContent(state: PostUiState, snackbar: SnackbarHostState, actions
     if (showGallery) {
         MediaGallerySheet(
             initial = state.media,
-            maxItems = PostUiState.MAX_MEDIA,
+            maxItems = state.maxMedia,
+            limitNote = state.mediaLimitNote,
             onDone = {
                 actions.onMediaChosen(it)
                 showGallery = false

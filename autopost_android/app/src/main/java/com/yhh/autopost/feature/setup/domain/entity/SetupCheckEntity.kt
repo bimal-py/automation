@@ -19,4 +19,6 @@ enum class SetupCheckId {
     APP_TIKTOK,
     APP_INSTAGRAM,
     APP_FACEBOOK,
+    APP_YOUTUBE,
+    APP_PINTEREST,
 }

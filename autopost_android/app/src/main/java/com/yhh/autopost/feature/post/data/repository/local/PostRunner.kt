@@ -1,5 +1,6 @@
 package com.yhh.autopost.feature.post.data.repository.local
 
+import com.yhh.autopost.core.vision.ScreenTextReader
 import com.yhh.autopost.core.accessibility.data.driver.UiDriver
 import com.yhh.autopost.core.accessibility.data.service.AccessibilityBridge
 import com.yhh.autopost.core.error.AppErrorHandler
@@ -44,6 +45,7 @@ class PostRunner @Inject constructor(
     private val config: PlatformConfigStore,
     private val history: HistoryStore,
     private val memory: WorkflowMemoryStore,
+    private val textReader: ScreenTextReader,
 ) {
     @Volatile
     private var active: Job? = null
@@ -150,7 +152,7 @@ class PostRunner @Inject constructor(
                 if (!driver.isConnected) throw PermissionException(ACCESSIBILITY_OFF_MID_RUN)
                 waitForUnlockedScreen(reporter)
                 tracker.platform(platform, TaskStatus.RUNNING, "working")
-                val engine = PostingEngine(driver, packages, recorder, reporter.forPlatform(platform), memory)
+                val engine = PostingEngine(driver, packages, recorder, reporter.forPlatform(platform), memory, textReader)
                 val result = engine.post(config.spec(platform), media, job.fullCaption(platform), job)
                 tracker.result(result)
                 recorder.appendResult(result.toJson())

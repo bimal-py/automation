@@ -1,5 +1,6 @@
 package com.yhh.autopost.feature.setup.presentation.viewmodel
 
+import com.yhh.autopost.feature.post.domain.entity.LearnedMemoryEntity
 import com.yhh.autopost.feature.post.domain.entity.PlatformConfigEntity
 import com.yhh.autopost.feature.setup.domain.entity.SetupCheckEntity
 
@@ -8,6 +9,8 @@ data class SetupUiState(
     val checks: List<SetupCheckEntity> = emptyList(),
     /** platforms.json: built-in or your edited copy. */
     val config: PlatformConfigEntity = PlatformConfigEntity(),
+    /** What AutoPost learned from runs that worked. */
+    val learned: LearnedMemoryEntity = LearnedMemoryEntity(),
     /** Snackbar text to show once. */
     val userMessage: String? = null,
 ) {

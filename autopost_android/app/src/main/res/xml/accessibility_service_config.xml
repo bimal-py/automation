@@ -7,11 +7,13 @@
   - canPerformGestures: tap by coordinates when a button refuses ACTION_CLICK
   - canTakeScreenshot: save a screenshot when a run fails (Android 11+)
   - typeViewClicked: see which answer you tap when an app asks something new
+  - flagInputMethodEditor: type into the box that has the keyboard (Android 13+), for
+    apps like YouTube that hide their text boxes from accessibility
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged|typeViewClicked"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews|flagInputMethodEditor"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
     android:canTakeScreenshot="true"

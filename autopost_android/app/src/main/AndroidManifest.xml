@@ -24,9 +24,15 @@
         <package android:name="com.ss.android.ugc.trill" />
         <package android:name="com.instagram.android" />
         <package android:name="com.facebook.katana" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.pinterest" />
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="image/*" />
         </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -81,5 +87,9 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Drives the user's own social apps through an accessibility service to post a video the user picked." />
         </service>
+        <!-- Play services fetches the text-reading model when the app is installed (not on first use). -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr" />
     </application>
 </manifest>

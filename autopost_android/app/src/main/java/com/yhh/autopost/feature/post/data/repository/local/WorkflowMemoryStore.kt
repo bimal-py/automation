@@ -3,10 +3,14 @@ package com.yhh.autopost.feature.post.data.repository.local
 import android.content.Context
 import com.yhh.autopost.feature.post.data.model.LearnedAnswerModel
 import com.yhh.autopost.feature.post.data.model.LearnedStepModel
+import com.yhh.autopost.feature.post.data.model.TaughtTapModel
 import com.yhh.autopost.feature.post.data.model.LearnedWorkflowModel
 import com.yhh.autopost.feature.post.data.model.WorkflowMemoryModel
 import com.yhh.autopost.feature.post.data.model.pathKey
+import com.yhh.autopost.feature.post.domain.entity.LearnedAnswerEntity
+import com.yhh.autopost.feature.post.domain.entity.LearnedMemoryEntity
 import com.yhh.autopost.feature.post.domain.entity.LearnedStepEntity
+import com.yhh.autopost.feature.post.domain.entity.TaughtTapEntity
 import com.yhh.autopost.feature.post.domain.entity.LearnedWorkflowEntity
 import com.yhh.autopost.feature.post.domain.entity.PlatformId
 import com.yhh.autopost.feature.post.domain.repository.WorkflowMemoryRepository
@@ -45,9 +49,9 @@ class WorkflowMemoryStore @Inject constructor(
     private val _all = MutableStateFlow(load())
     private val all: StateFlow<WorkflowMemoryModel> = _all.asStateFlow()
 
-    private val _entities = MutableStateFlow(all.value.workflows.mapNotNull { it.toEntity() })
+    private val _entities = MutableStateFlow(all.value.toEntity())
 
-    override fun watch(): Flow<List<LearnedWorkflowEntity>> = _entities.asStateFlow()
+    override fun watch(): Flow<LearnedMemoryEntity> = _entities.asStateFlow()
 
     /** The path that worked last time for [platform] and [kind], or null if nothing was learned yet. */
     fun recall(platform: PlatformId, kind: String): LearnedWorkflowModel? =
@@ -103,8 +107,33 @@ class WorkflowMemoryStore @Inject constructor(
             all.value.copy(
                 workflows = all.value.workflows.filterNot { it.app == platform.key },
                 answers = all.value.answers.filterNot { it.app == platform.key },
+                taught = all.value.taught.filterNot { it.app == platform.key },
             ),
         )
+    }
+
+    /** Buttons the person showed for [platform] on screens AutoPost did not know. */
+    fun taughtFor(platform: PlatformId): List<TaughtTapModel> = all.value.taught.filter { it.app == platform.key }
+
+    /**
+     * Button names that moved a post forward before, in any app (lower case):
+     * a clue for [ScreenAdvisor] on a screen the rules don't know.
+     */
+    fun forwardLabels(): Set<String> {
+        val model = all.value
+        val steps = model.workflows.flatMap { it.steps }.filter { it.action == "next" || it.action == "taught" }.map { it.label }
+        val taps = model.taught.filter { it.kind == TaughtTapModel.KIND_NEXT }.map { it.label }
+        return (steps + taps).map { ScreenAdvisor.norm(it) }.filter { it.isNotBlank() }.toSet()
+    }
+
+    /** Saves buttons the person showed during a run that then worked (same screen + button: replaced). */
+    @Synchronized
+    fun rememberTaught(platform: PlatformId, taps: List<TaughtTapModel>) {
+        if (taps.isEmpty()) return
+        fun key(t: TaughtTapModel) = Triple(t.app, t.screen, t.label.lowercase())
+        val newKeys = taps.map(::key).toSet()
+        val others = all.value.taught.filterNot { it.app == platform.key && key(it) in newKeys }
+        save(all.value.copy(taught = others + taps))
     }
 
     /** Same question, ignoring case, quotes and punctuation (apps change “curly” quotes). */
@@ -114,7 +143,7 @@ class WorkflowMemoryStore @Inject constructor(
 
     private fun save(model: WorkflowMemoryModel) {
         _all.value = model
-        _entities.value = model.workflows.mapNotNull { it.toEntity() }
+        _entities.value = model.toEntity()
         runCatching {
             file.parentFile?.mkdirs()
             file.writeText(json.encodeToString(WorkflowMemoryModel.serializer(), model))
@@ -124,6 +153,20 @@ class WorkflowMemoryStore @Inject constructor(
     private fun load(): WorkflowMemoryModel = runCatching {
         json.decodeFromString(WorkflowMemoryModel.serializer(), file.readText())
     }.getOrDefault(WorkflowMemoryModel())
+
+    private fun WorkflowMemoryModel.toEntity() = LearnedMemoryEntity(
+        workflows = workflows.mapNotNull { it.toEntity() },
+        answers = answers.mapNotNull { a ->
+            platformOf(a.app)?.let { LearnedAnswerEntity(it, a.question, a.button, a.learnedAt, a.used) }
+        },
+        taught = taught.mapNotNull { t -> platformOf(t.app)?.let { TaughtTapEntity(
+                it, t.screen, t.label, t.learnedAt,
+                isPost = t.kind == TaughtTapModel.KIND_POST,
+                byAutoPost = t.by == TaughtTapModel.BY_AUTOPOST,
+            ) } },
+    )
+
+    private fun platformOf(key: String) = PlatformId.entries.firstOrNull { it.key == key }
 
     private fun LearnedWorkflowModel.toEntity(): LearnedWorkflowEntity? {
         val platform = PlatformId.entries.firstOrNull { it.key == app } ?: return null

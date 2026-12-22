@@ -83,6 +83,8 @@ import com.yhh.autopost.feature.media.presentation.viewmodel.MediaGalleryViewMod
 fun MediaGallerySheet(
     initial: List<DeviceMediaEntity>,
     maxItems: Int,
+    /** Why [maxItems] is lower than usual ("Instagram takes at most 20 in one post"), or null. */
+    limitNote: String? = null,
     onDone: (List<DeviceMediaEntity>) -> Unit,
     onBrowseFiles: () -> Unit,
     onDismiss: () -> Unit,
@@ -151,7 +153,8 @@ fun MediaGallerySheet(
                 Text(
                     when {
                         selection.isEmpty() -> "Tap items in the order to post them"
-                        selection.size >= maxItems -> "${selection.size} selected (most allowed)"
+                        selection.size >= maxItems -> "${selection.size} selected, the most allowed" +
+                            (limitNote?.let { " ($it)" } ?: "")
                         else -> "${selection.size} selected"
                     },
                     style = AppTheme.typography.bodyMedium,

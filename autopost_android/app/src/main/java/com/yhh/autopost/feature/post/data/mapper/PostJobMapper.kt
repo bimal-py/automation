@@ -20,6 +20,9 @@ class PostJobMapper @Inject constructor() {
         options = e.options.mapKeys { it.key.key },
         captionOverrides = e.captionOverrides.mapKeys { it.key.key },
         ignoreMediaRules = e.ignoreMediaRules,
+        ignoreMemory = e.ignoreMemory,
+        alwaysAsk = e.alwaysAsk,
+        keepOpen = e.keepOpen,
     )
 
     fun toEntity(m: PostJobModel) = PostJobEntity(
@@ -34,6 +37,9 @@ class PostJobMapper @Inject constructor() {
         options = m.options.mapNotNull { (k, v) -> platformOf(k)?.let { it to v } }.toMap(),
         captionOverrides = m.captionOverrides.mapNotNull { (k, v) -> platformOf(k)?.let { it to v } }.toMap(),
         ignoreMediaRules = m.ignoreMediaRules,
+        ignoreMemory = m.ignoreMemory,
+        alwaysAsk = m.alwaysAsk,
+        keepOpen = m.keepOpen,
     )
 
     private fun platformOf(key: String) = PlatformId.entries.firstOrNull { it.key == key }

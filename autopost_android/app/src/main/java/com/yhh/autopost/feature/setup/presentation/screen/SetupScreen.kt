@@ -48,6 +48,8 @@ import com.yhh.autopost.core.designsystem.theme.AppTheme
 import com.yhh.autopost.core.designsystem.theme.token.AppSpacing
 import com.yhh.autopost.feature.setup.domain.entity.SetupCheckEntity
 import com.yhh.autopost.feature.setup.domain.entity.SetupCheckId
+import com.yhh.autopost.feature.post.domain.entity.PlatformId
+import com.yhh.autopost.feature.setup.presentation.component.LearnedCard
 import com.yhh.autopost.feature.setup.presentation.component.PlatformConfigCard
 import com.yhh.autopost.feature.setup.presentation.component.SetupAction
 import com.yhh.autopost.feature.setup.presentation.component.SetupCheckTile
@@ -79,6 +81,7 @@ fun SetupScreen(onBack: (() -> Unit)? = null, viewModel: SetupViewModel = hiltVi
         onMakeEditable = viewModel::onMakeEditableConfig,
         onReload = viewModel::onReloadConfig,
         onReset = viewModel::onResetConfig,
+        onForgetLearned = viewModel::onForgetLearned,
     )
 }
 
@@ -92,6 +95,7 @@ private fun SetupContent(
     onMakeEditable: () -> Unit,
     onReload: () -> Unit,
     onReset: () -> Unit,
+    onForgetLearned: (PlatformId) -> Unit,
 ) {
     val context = LocalContext.current
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -127,7 +131,7 @@ private fun SetupContent(
         else -> emptyList()
     }
 
-    val appChecks = setOf(SetupCheckId.APP_TIKTOK, SetupCheckId.APP_INSTAGRAM, SetupCheckId.APP_FACEBOOK)
+    val appChecks = setOf(SetupCheckId.APP_TIKTOK, SetupCheckId.APP_INSTAGRAM, SetupCheckId.APP_FACEBOOK, SetupCheckId.APP_YOUTUBE, SetupCheckId.APP_PINTEREST)
     val groups = listOf(
         "Required" to state.checks.filter { it.required },
         "Recommended" to state.checks.filter { !it.required && it.id !in appChecks },
@@ -176,6 +180,9 @@ private fun SetupContent(
                     onReset = onReset,
                     onCopyPath = { context.copyText(state.config.editablePath) },
                 )
+            }
+            item(key = "learned") {
+                LearnedCard(learned = state.learned, onForget = onForgetLearned)
             }
         }
     }

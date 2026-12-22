@@ -70,4 +70,6 @@ object AppColors {
     val instagramPurple = Color(0xFF962FBF)
     val instagramBlue = Color(0xFF4F5BD5)
     val facebookBlue = Color(0xFF1877F2)
+    val youtubeRed = Color(0xFFFF0000)
+    val pinterestRed = Color(0xFFE60023)
 }

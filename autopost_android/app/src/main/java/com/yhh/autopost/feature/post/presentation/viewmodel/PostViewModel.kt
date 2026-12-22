@@ -140,14 +140,23 @@ class PostViewModel @Inject constructor(
     }
 
     /** "Done" in the grid: the whole selection, in the order it was tapped (gallery files: no copy). */
-    fun onMediaChosen(items: List<DeviceMediaEntity>) =
-        _uiState.update { it.copy(media = items.distinctBy { m -> m.uri }.take(PostUiState.MAX_MEDIA)) }
+    fun onMediaChosen(items: List<DeviceMediaEntity>) {
+        val s = _uiState.value
+        val unique = items.distinctBy { m -> m.uri }
+        if (unique.size > s.maxMedia) showMessage(tooMany(s))
+        _uiState.update { it.copy(media = unique.take(it.maxMedia)) }
+    }
+
+    /** "At most 20 items: Instagram takes at most 20 in one post." */
+    private fun tooMany(s: PostUiState) =
+        "At most ${s.maxMedia} items" + (s.mediaLimitNote?.let { ": $it." } ?: " in one post.")
 
     /** Files from Android's picker ("Files"): added after the ones already chosen. */
     fun onMediaPicked(uris: List<String>) {
         val current = _uiState.value.media.map { it.uri }.toSet()
-        val added = uris.filter { it !in current }.take(PostUiState.MAX_MEDIA - current.size)
-        if (added.size < uris.count { it !in current }) showMessage("At most ${PostUiState.MAX_MEDIA} items in one post.")
+        val s = _uiState.value
+        val added = uris.filter { it !in current }.take((s.maxMedia - current.size).coerceAtLeast(0))
+        if (added.size < uris.count { it !in current }) showMessage(tooMany(s))
         if (added.isEmpty()) return
         _uiState.update { s -> s.copy(media = s.media + added.map { DeviceMediaEntity(uri = it, name = "…") }) }
         // Name and type (photo or video) are read in the background.

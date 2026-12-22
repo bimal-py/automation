@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -62,6 +63,18 @@ class ProgressOverlay(
     private var detailView: TextView? = null
     private var progressView: ProgressBar? = null
     private var stopView: TextView? = null
+    private var hintView: TextView? = null
+    private var cardView: View? = null
+    private var optionsView: LinearLayout? = null
+    private var marksView: FrameLayout? = null
+
+    /**
+     * The answer the person tapped in the loader ([ask]): the option's index,
+     * or null while nothing is tapped. Read by the run from its own thread.
+     */
+    @Volatile
+    var answer: Int? = null
+        private set
 
     private var onStop: (() -> Unit)? = null
     private var stopArmed = false
@@ -96,6 +109,123 @@ class ProgressOverlay(
     }
 
     fun hide() = main.post { removeWindow() }
+
+    /** A box drawn around a button on the app, with an optional number ("1") in its corner. */
+    data class Mark(val bounds: Rect, val number: String? = null)
+
+    /**
+     * A question in the loader: one button per option (the answer lands in
+     * [answer]), and boxes around [marks] (screen pixels) so the person sees
+     * which buttons on the app AutoPost means. [hint]: the small line at the bottom.
+     */
+    fun ask(options: List<String>, marks: List<Mark> = emptyList(), hint: String = "Answer here, or tap Stop") = main.post {
+        answer = null
+        val box = optionsView ?: return@post
+        box.removeAllViews()
+        options.forEachIndexed { i, text ->
+            box.addView(
+                optionButton(text, primary = i == 0).apply { setOnClickListener { answer = i } },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = dp(8) },
+            )
+        }
+        box.visibility = View.VISIBLE
+        hintView?.text = hint
+        placeMarks(marks)
+    }
+
+    /** Back to the plain loader. */
+    fun clearAsk() = main.post {
+        answer = null
+        optionsView?.apply {
+            removeAllViews()
+            visibility = View.GONE
+        }
+        hintView?.text = HINT
+        placeMarks(emptyList())
+    }
+
+    private fun optionButton(text: String, primary: Boolean) = TextView(service).apply {
+        this.text = text
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        typeface = Typeface.create(Typeface.DEFAULT, 600, false)
+        gravity = Gravity.CENTER
+        minHeight = dp(40)
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(16), dp(6), dp(16), dp(6))
+        setTextColor(if (primary) Color.WHITE else INK)
+        background = GradientDrawable().apply {
+            cornerRadius = dp(20).toFloat()
+            setColor(if (primary) INK else Color.TRANSPARENT)
+            setStroke(dp(1), INK)
+        }
+        isClickable = true
+    }
+
+    /** Boxes (and numbers) around the app's buttons, and the card moved out of their way. */
+    private fun placeMarks(marks: List<Mark>) {
+        val layer = marksView ?: return
+        val card = cardView ?: return
+        layer.removeAllViews()
+        val shown = marks.filterNot { it.bounds.isEmpty }
+        if (shown.isEmpty()) {
+            card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply {
+                gravity = Gravity.CENTER
+                topMargin = 0
+                bottomMargin = 0
+            }
+            return
+        }
+        val pad = dp(5)
+        shown.forEach { mark ->
+            val b = mark.bounds
+            layer.addView(
+                View(service).apply {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(3), HIGHLIGHT)
+                    }
+                },
+                FrameLayout.LayoutParams(b.width() + pad * 2, b.height() + pad * 2).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    leftMargin = b.left - pad
+                    topMargin = b.top - pad
+                },
+            )
+            mark.number?.let { number ->
+                val size = dp(24)
+                layer.addView(
+                    TextView(service).apply {
+                        text = number
+                        setTextColor(INK)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        typeface = Typeface.create(Typeface.DEFAULT, 700, false)
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(HIGHLIGHT)
+                        }
+                    },
+                    FrameLayout.LayoutParams(size, size).apply {
+                        gravity = Gravity.TOP or Gravity.START
+                        leftMargin = (b.left - pad - size / 3).coerceAtLeast(0)
+                        topMargin = (b.top - pad - size / 3).coerceAtLeast(0)
+                    },
+                )
+            }
+        }
+        // The card goes to the half of the screen with fewer marked buttons.
+        val screenHeight = service.resources.displayMetrics.heightPixels
+        val low = shown.count { it.bounds.centerY() > screenHeight / 2 }
+        val cardUp = low * 2 >= shown.size
+        card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply {
+            gravity = Gravity.CENTER_HORIZONTAL or (if (cardUp) Gravity.TOP else Gravity.BOTTOM)
+            topMargin = if (cardUp) dp(72) else 0
+            bottomMargin = if (cardUp) 0 else dp(72)
+        }
+    }
 
     /** Hide / show again around a screenshot so the loader is not in the picture. */
     fun setHiddenForCapture(hidden: Boolean) = main.post {
@@ -133,6 +263,11 @@ class ProgressOverlay(
         detailView = null
         progressView = null
         stopView = null
+        hintView = null
+        cardView = null
+        optionsView = null
+        marksView = null
+        answer = null
         onStop = null
         stopArmed = false
         stopping = false
@@ -230,8 +365,12 @@ class ProgressOverlay(
             isClickable = true
             setOnClickListener { onStopTapped() }
         }
+        val options = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
         val hint = TextView(ctx).apply {
-            text = "Touch is paused until AutoPost finishes"
+            text = HINT
             setTextColor(0xFF6B6B6B.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             gravity = Gravity.CENTER
@@ -255,12 +394,15 @@ class ProgressOverlay(
             addView(title, gap(24))
             addView(detail, gap(6))
             addView(progress, LinearLayout.LayoutParams(dp(200), dp(4)).apply { topMargin = dp(12) })
+            addView(options, LinearLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
             addView(stop, gap(20))
             addView(hint, gap(10))
         }
 
+        val marks = FrameLayout(ctx)
         val dim = FrameLayout(ctx).apply {
             setBackgroundColor(SCRIM)
+            addView(marks, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(
                 card,
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER),
@@ -299,6 +441,10 @@ class ProgressOverlay(
         detailView = detail
         progressView = progress
         stopView = stop
+        hintView = hint
+        cardView = card
+        optionsView = options
+        marksView = marks
         applyState()
         return true
     }
@@ -320,5 +466,7 @@ class ProgressOverlay(
         const val INK = 0xFF1F1F1F.toInt()
         const val SCRIM = 0x33000000
         const val DANGER = 0xFFB3261E.toInt()
+        const val HIGHLIGHT = 0xFFFFC107.toInt()
+        const val HINT = "Touch is paused until AutoPost finishes"
     }
 }

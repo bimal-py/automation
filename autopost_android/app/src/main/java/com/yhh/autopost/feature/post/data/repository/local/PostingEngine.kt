@@ -1,6 +1,9 @@
 package com.yhh.autopost.feature.post.data.repository.local
 
+import android.graphics.Rect
 import android.os.SystemClock
+import com.yhh.autopost.core.vision.ScreenTextReader
+import com.yhh.autopost.core.vision.ScreenWords
 import com.yhh.autopost.core.util.PackageHelper
 import com.yhh.autopost.feature.post.domain.entity.PostJobEntity
 import com.yhh.autopost.feature.post.domain.entity.PostResultEntity
@@ -9,6 +12,7 @@ import com.yhh.autopost.feature.post.domain.entity.StepLevel
 import com.yhh.autopost.feature.post.domain.entity.describeMedia
 import com.yhh.autopost.feature.post.data.model.LearnedStepModel
 import com.yhh.autopost.feature.post.data.model.LearnedWorkflowModel
+import com.yhh.autopost.feature.post.data.model.TaughtTapModel
 import com.yhh.autopost.feature.post.data.model.pathKey
 import com.yhh.autopost.feature.post.util.PlatformSpecs
 import java.text.SimpleDateFormat
@@ -22,6 +26,7 @@ import com.yhh.autopost.core.accessibility.data.driver.shareType
 import com.yhh.autopost.core.accessibility.data.driver.UiDriver
 import com.yhh.autopost.core.accessibility.data.driver.UiDriver.Companion.pause
 import com.yhh.autopost.core.accessibility.data.driver.UiNode
+import com.yhh.autopost.core.accessibility.data.driver.ProgressOverlay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -64,8 +69,25 @@ class PostingEngine(
     private val recorder: RunRecorder,
     private val report: RunReporter,
     private val memory: WorkflowMemoryStore,
+    private val textReader: ScreenTextReader,
 ) {
     private val settings = PlatformOptionApplier(driver, report)
+
+    /** The final Post button under a new name: learned before, or found / confirmed in this run. */
+    private var postAliases: List<TaughtTapModel> = emptyList()
+
+    /** The screen the advisor last looked at (so each screen is read once), and its guesses to ask about. */
+    private var advisedKey: String? = null
+    private var pendingGuess: Guess? = null
+
+    /** Per screen: buttons already tapped on a guess (not suggested twice). */
+    private val triedByScreen = HashMap<String, MutableSet<String>>()
+
+    /** Testing only: memory ignored and nothing saved ([PostJobEntity.ignoreMemory]). */
+    private var testNoMemory = false
+
+    /** Testing only: no guessing at all, so unknown screens go straight to the numbered question ([PostJobEntity.alwaysAsk]). */
+    private var testAlwaysAsk = false
 
     /** What worked last time for this app and kind of post (null: nothing learned yet). */
     private var recalled: LearnedWorkflowModel? = null
@@ -75,6 +97,12 @@ class PostingEngine(
 
     /** Every button label seen in this run (lower case), to tell what is missing compared to last time. */
     private val labelsSeen = HashSet<String>()
+
+    /** Buttons the person showed before (on screens the rules don't know). */
+    private var taught: List<TaughtTapModel> = emptyList()
+
+    /** Buttons the person showed during this run; saved if the run works. */
+    private val taughtNow = ArrayList<TaughtTapModel>()
 
     suspend fun post(
         spec: PlatformSpec,
@@ -89,6 +117,8 @@ class PostingEngine(
             throw e
         } catch (e: Exception) {
             fail(spec, "unexpected error: ${e.message ?: e::class.java.simpleName}")
+        } finally {
+            clearOffer() // no leftover "Don't wait" button for the next app
         }
         return result.copy(seconds = (SystemClock.elapsedRealtime() - started) / 1000.0)
     }
@@ -153,18 +183,28 @@ class PostingEngine(
         report.status("$name · opening the app with $chosen")
         driver.home()
         pause()
-        driver.share(items, pkg, component)
-        pause(2500, 4000)
+        if (spec.openFirst) openFirst(name, pkg)
+        driver.share(items, pkg, component, caption = text.takeIf { spec.captionInShare })
+        if (spec.captionInShare) report.log(StepLevel.INFO, "$name has no caption box on this route: the caption was sent with the share")
+        pause(2000, 3000)
 
         // Apps take a different path for each of these, so each is remembered on its own.
         val kind = when {
             items.size == 1 && videos == 0 -> "photo"
             items.size == 1 -> "video"
             videos == 0 -> "photos"
+            videos == items.size -> "videos"
             else -> "mixed"
         }
         val appVersion = packages.versionName(pkg)
-        recalled = memory.recall(spec.id, kind)
+        testNoMemory = job.ignoreMemory
+        testAlwaysAsk = job.alwaysAsk
+        if (testNoMemory) report.log(StepLevel.WARN, "TEST: ignoring what AutoPost learned before, and saving nothing new")
+        recalled = if (testNoMemory) null else memory.recall(spec.id, kind)
+        (if (testNoMemory) emptyList() else memory.taughtFor(spec.id)).let { all ->
+            taught = all.filter { it.kind == TaughtTapModel.KIND_NEXT }
+            postAliases = all.filter { it.kind == TaughtTapModel.KIND_POST }
+        }
         recalled?.let {
             report.log(
                 StepLevel.INFO,
@@ -174,10 +214,14 @@ class PostingEngine(
         var idleLoops = 0
 
         val timeoutMs = job.timeoutSeconds * 1000L
-        val end = SystemClock.elapsedRealtime() + timeoutMs
+        var end = SystemClock.elapsedRealtime() + timeoutMs
+        // How long the same buttons have been showing with nothing to tap (for "show me once").
+        var stuckKey: String? = null
+        var stuckSince = 0L
         val openedAt = SystemClock.elapsedRealtime()
         val home = packages.homePackage()
-        var typed = false
+        // Pinterest: nothing to type, the caption went with the share.
+        var typed = spec.captionInShare
         var settingsDone = false
         var seenApp = false
         var lastAction: String? = null
@@ -204,7 +248,7 @@ class PostingEngine(
             val current = driver.currentPackage()
             seenApp = seenApp || current == pkg
             if (home != null && current == home && (seenApp || SystemClock.elapsedRealtime() - openedAt > 10_000)) {
-                return fail(spec, "the app closed and the phone is on the home screen (often: it could not read the photos / video)")
+                return fail(spec, "the app closed and the phone is on the home screen (it was closed on the phone, e.g. MIUI's close-app shortcut, or it could not read the photos / video)")
             }
             val onScreen = driver.nodes()
             val buttonsNow = driver.screenButtons(limit = 40, onScreen = onScreen)
@@ -223,7 +267,8 @@ class PostingEngine(
             }
 
             var action: String? = null
-            val postButton = if (typed) driver.find(spec.postButton, onScreen) else null
+            val postButton = if (typed) driver.find(spec.postButton, onScreen) ?: aliasPost(onScreen) else null
+            val screenKey = "${driver.screenName()}|${buttonsNow.joinToString("|")}"
 
             // The post screen is reached: set the app's chosen settings once, then look again.
             if (postButton != null && !settingsDone) {
@@ -241,27 +286,87 @@ class PostingEngine(
                     continue
                 }
                 driver.hideKeyboard()
-                val button = driver.find(spec.postButton) ?: postButton
+                val button = driver.find(spec.postButton) ?: aliasPost(driver.nodes()) ?: postButton
                 val (shot, dump) = recorder.saveDebug(driver, "${spec.id.key}_ready")
-                report.log(StepLevel.OK, "ready to post: caption typed, '${button.label}' button found")
+                val captionNote = if (spec.captionInShare) "caption sent with the share" else "caption typed"
+                report.log(StepLevel.OK, "ready to post: $captionNote, '${button.label}' button found")
                 learn("post", button.label)
-                if (!job.live) {
-                    report.log(StepLevel.OK, "DRY RUN: stopped before tapping '${button.label}'. Nothing was posted.")
-                    rememberPath(spec, kind, appVersion)
-                    driver.home()
-                    return PostResultEntity(spec.id, PostStatus.DRY_RUN, "stopped before '${button.label}'", 0.0, shot, dump)
-                }
+                if (!job.live) return stopDryRun(spec, job, pkg, kind, appVersion, button.label, shot, dump)
                 report.log(StepLevel.STEP, "tapping '${button.label}' (LIVE)")
                 driver.click(button)
                 return afterPost(spec, pkg, name, job, kind, appVersion)
             }
 
-            val choose = driver.find(spec.choose, onScreen)
+            // Some screens hide their elements from accessibility apps (YouTube's "Add details" shows
+            // AutoPost an empty page). Read their words from a screenshot instead: tap by position,
+            // and type through the keyboard connection.
+            if (current == pkg && idleLoops >= 1 && hidesElements(onScreen, pkg) &&
+                SystemClock.elapsedRealtime() - hiddenReadAt >= HIDDEN_READ_EVERY_MS
+            ) {
+                hiddenReadAt = SystemClock.elapsedRealtime()
+                val words = readScreenWords()
+                val post = if (typed) wordFor(spec.postButton, words) else null
+                val box = if (!typed) wordFor(spec.captionField, words) else null
+                val next = if (post == null && box == null) wordFor(spec.nextButton, words) else null
+                if (post != null || box != null || next != null) {
+                    if (screenKey != lastHiddenNote) {
+                        lastHiddenNote = screenKey
+                        report.log(StepLevel.INFO, "$name hides this screen's buttons from AutoPost; reading its words instead: ${words.joinToString { it.text }.take(160)}")
+                    }
+                    clearOffer()
+                    stuckKey = null
+                    idleLoops = 0
+                }
+                when {
+                    post != null -> {
+                        val label = post.text.trim()
+                        driver.hideKeyboard()
+                        val (shot, dump) = recorder.saveDebug(driver, "${spec.id.key}_ready")
+                        report.log(StepLevel.OK, "ready to post: caption typed, '$label' found on screen")
+                        learn("post", label)
+                        if (!job.live) return stopDryRun(spec, job, pkg, kind, appVersion, label, shot, dump)
+                        report.log(StepLevel.STEP, "tapping '$label' (LIVE, by its position on screen)")
+                        driver.tap(post.bounds.exactCenterX(), post.bounds.exactCenterY())
+                        return afterPost(spec, pkg, name, job, kind, appVersion)
+                    }
+                    box != null -> {
+                        learn("caption", "caption")
+                        driver.tap(box.bounds.exactCenterX(), box.bounds.exactCenterY())
+                        pause(800, 1200)
+                        typed = driver.typeWithKeyboard(text)
+                        if (!typed) return fail(spec, "caption did not appear in '${box.text.trim()}' (typed through the keyboard; this screen hides its text boxes)")
+                        report.log(StepLevel.OK, "caption typed into '${box.text.trim()}' (through the keyboard: $name hides its text boxes)")
+                        driver.hideKeyboard()
+                        pause()
+                        continue
+                    }
+                    next != null -> {
+                        val label = next.text.trim()
+                        report.log(StepLevel.STEP, "tap '$label' (go to the next screen, by its position on screen)")
+                        report.status("$name · tap '$label'")
+                        learn("next", label)
+                        driver.tap(next.bounds.exactCenterX(), next.bounds.exactCenterY())
+                        pause()
+                        continue
+                    }
+                }
+            }
+
+            // A real button never fills the screen. (TikTok's feed calls its whole-screen player
+            // "Video", the same word as the Video/Photo choice.)
+            val buttonSized = buttonSized(onScreen)
+            val choose = driver.find(spec.choose, buttonSized)
             val caption = if (!typed && choose == null) driver.find(spec.captionField, onScreen) else null
-            val next = if (choose == null && caption == null) driver.find(spec.nextButton, onScreen) else null
-            val dismiss = if (choose == null && caption == null && next == null) driver.find(spec.dismiss, onScreen) else null
+            val next = if (choose == null && caption == null) driver.find(spec.nextButton, buttonSized) else null
+            val dismiss = if (choose == null && caption == null && next == null) driver.find(spec.dismiss, buttonSized) else null
             val anyBox = if (!typed && choose == null && caption == null && next == null && dismiss == null) {
                 driver.find(spec.textBox, onScreen)
+            } else {
+                null
+            }
+
+            val shown = if (choose == null && caption == null && next == null && dismiss == null && anyBox == null) {
+                taughtTap(onScreen, buttonsNow)
             } else {
                 null
             }
@@ -272,6 +377,7 @@ class PostingEngine(
                     learn("choose", choose.label)
                     driver.click(choose)
                 }
+                caption != null && caption.typedText.isNotBlank() -> return leftoverPost(spec, caption)
                 caption != null -> {
                     learn("caption", "caption")
                     typed = typeCaption(spec, caption, text)
@@ -288,6 +394,7 @@ class PostingEngine(
                     learn("dismiss", dismiss.label)
                     driver.click(dismiss)
                 }
+                anyBox != null && anyBox.typedText.isNotBlank() -> return leftoverPost(spec, anyBox)
                 anyBox != null -> {
                     // Last resort: the only text box on a screen with nothing else to do.
                     report.log(StepLevel.WARN, "no caption box found by name, using the only text box on screen")
@@ -295,6 +402,13 @@ class PostingEngine(
                     typed = typeCaption(spec, anyBox, text)
                     if (!typed) return fail(spec, "caption did not appear in the text field")
                     action = "type caption (generic box)"
+                }
+                // A screen the person showed AutoPost before: tap what they tapped.
+                shown != null -> {
+                    val (tap, node) = shown
+                    action = "tap '${tap.label}' (you showed this on ${day(tap.learnedAt)})"
+                    learn("taught", tap.label)
+                    driver.click(node)
                 }
                 // platforms.json has no word for this screen: after a short wait, try what worked here last time.
                 idleLoops >= 2 -> {
@@ -311,12 +425,27 @@ class PostingEngine(
                         val tapped = askPerson(spec, pkg, name, question, beforePost = true)
                             ?: return fail(spec, "$name asked $question before the post screen and it was not answered within ${ANSWER_WAIT_SECONDS}s")
                         action = "you answered '$tapped'"
+                    } else if (current == pkg && screenKey != advisedKey && driver.statusText(onScreen).isEmpty() && !testAlwaysAsk) {
+                        // Nothing known here, and the app isn't loading: let the advisor look (once per screen).
+                        advisedKey = screenKey
+                        when (val smart = advise(spec, name, pkg, onScreen, buttonsNow, typed, screenKey)) {
+                            is Smart.Tap -> {
+                                val label = smart.advice.candidate.shownName
+                                action = "tap '$label' (AutoPost is sure: ${smart.advice.reasons.joinToString(", ")})"
+                                learn("taught", label)
+                                driver.click(smart.node)
+                            }
+                            is Smart.PostFound -> action = "found the Post button: '${smart.label}'"
+                            null -> Unit
+                        }
                     }
                 }
             }
             idleLoops = if (action == null) idleLoops + 1 else 0
 
             if (action != null) {
+                clearOffer()
+                stuckKey = null
                 lastWaitNote = null
                 if (!action.startsWith("type caption")) {
                     report.log(StepLevel.STEP, action)
@@ -327,15 +456,200 @@ class PostingEngine(
                 if (repeats >= 4) return fail(spec, "stuck repeating: $action")
                 pause()
             } else {
-                val left = (end - SystemClock.elapsedRealtime()) / 1000
+                // Nothing known to tap. Wait a little (the app may be loading) while the loader offers
+                // "Don't wait"; then ask: AutoPost's guess, or which of the numbered buttons goes on.
+                if (screenKey != stuckKey) {
+                    stuckKey = screenKey
+                    stuckSince = SystemClock.elapsedRealtime()
+                    if (offer == Offer.SKIP || offer == Offer.STALL) clearOffer()
+                }
                 val appSays = driver.statusText(onScreen)
+                val waited = SystemClock.elapsedRealtime() - stuckSince
+                var skip = false
+                when (offer?.let { o -> driver.loaderAnswer()?.let { o to it } }) {
+                    Offer.SKIP to 0 -> {
+                        report.log(StepLevel.INFO, "you tapped 'Don't wait'")
+                        skip = true
+                        clearOffer()
+                    }
+                    Offer.STALL to 0 -> {
+                        report.log(StepLevel.INFO, "you chose: keep waiting")
+                        clearOffer()
+                        stuckSince = SystemClock.elapsedRealtime()
+                        end = maxOf(end, SystemClock.elapsedRealtime() + STALL_EXTRA_MS)
+                    }
+                    Offer.STALL to 1 -> {
+                        clearOffer()
+                        pressBackOnStall(spec, appSays, byYou = true)
+                        stuckKey = null
+                        end = maxOf(end, SystemClock.elapsedRealtime() + AFTER_SHOW_MS)
+                        continue
+                    }
+                    else -> Unit
+                }
+                if (current == pkg && appSays.isNotEmpty() && waited >= STALL_ASK_AFTER_MS && offer != Offer.STALL) {
+                    // The app has said the same thing for a while (TikTok: "Syncing sounds..." can hang for minutes).
+                    if (stallAnswer(spec, appSays) == "Back") {
+                        report.log(StepLevel.STEP, "$name is stuck on “$appSays”: press Back (your answer from before)")
+                        pressBackOnStall(spec, appSays, byYou = false)
+                        stuckKey = null
+                        continue
+                    }
+                    report.log(StepLevel.WARN, "$name has shown “$appSays” for ${waited / 1000}s. Asking you in the loader: keep waiting, or press Back")
+                    showOffer(Offer.STALL, listOf("Keep waiting", "Press Back"), "$name says “$appSays”. Keep waiting, or press Back?")
+                } else if (current == pkg && offer == null && waited >= OFFER_SKIP_AFTER_MS) {
+                    showOffer(Offer.SKIP, listOf("Don't wait: ask me now"), "Touch is paused until AutoPost finishes")
+                }
+
+                val hasGuess = pendingGuess?.key == screenKey
+                val waitBeforeAsking = when {
+                    hasGuess -> ASK_GUESS_AFTER_MS
+                    appSays.isNotEmpty() -> Long.MAX_VALUE // loading: the Keep waiting / Back offer above handles it
+                    typed -> TEACH_AFTER_CAPTION_MS
+                    else -> TEACH_AFTER_MS
+                }
+                // Asked once per screen: while "Keep waiting / Press Back" is showing, don't ask again.
+                if (current == pkg && (skip || (waited >= waitBeforeAsking && offer != Offer.STALL))) {
+                    clearOffer()
+                    val screenName = driver.screenName()
+                    // 1. AutoPost has a guess for this screen but wasn't sure: ask about it.
+                    val guess = pendingGuess?.takeIf { it.key == screenKey }
+                    pendingGuess = null
+                    var showOnApp = false
+                    if (guess != null) {
+                        when (val answer = askAboutGuess(spec, pkg, name, guess, buttonsNow)) {
+                            is GuessAnswer.Tap -> {
+                                val label = answer.advice.candidate.shownName.ifBlank { "the marked button" }
+                                report.log(StepLevel.STEP, "you chose: tap '$label' (remembered if this run works)")
+                                learn("taught", label)
+                                driver.click(answer.node)
+                                stuckKey = null
+                                end = maxOf(end, SystemClock.elapsedRealtime() + AFTER_SHOW_MS)
+                                pause()
+                                continue
+                            }
+                            GuessAnswer.PostConfirmed -> {
+                                report.log(StepLevel.OK, "you confirmed: '${guess.advice.first().candidate.shownName}' is $name's Post button")
+                                stuckKey = null
+                                end = maxOf(end, SystemClock.elapsedRealtime() + AFTER_SHOW_MS)
+                                continue
+                            }
+                            GuessAnswer.MovedOn -> {
+                                report.log(StepLevel.INFO, "the screen changed by itself, carrying on")
+                                stuckKey = null
+                                continue
+                            }
+                            GuessAnswer.NoAnswer -> return fail(
+                                spec,
+                                "stuck on a screen AutoPost doesn't know ($screenName) and its question in the loader " +
+                                    "was not answered within ${SHOW_WAIT_SECONDS}s",
+                            )
+                            GuessAnswer.ShowMe -> showOnApp = true
+                        }
+                    }
+                    // 2. No guess: numbered boxes around the buttons (icons too), "which one goes on?"
+                    if (!showOnApp) {
+                        when (val pick = askWhichButton(spec, job, pkg, name, onScreen, typed, buttonsNow)) {
+                            is Pick.Tap -> {
+                                val c = pick.candidate
+                                val label = c.shownName.ifBlank { "icon (${where(c.box, onScreen)})" }
+                                if (typed && ScreenAdvisor.isPublish(c)) {
+                                    val alias = TaughtTapModel(
+                                        spec.id.key, screenName, buttonsNow.take(8), label, System.currentTimeMillis(),
+                                        viewId = pick.node.viewId, kind = TaughtTapModel.KIND_POST,
+                                    )
+                                    postAliases = postAliases + alias
+                                    taughtNow += alias
+                                    report.log(StepLevel.OK, "you chose '$label': that is $name's Post button now")
+                                } else {
+                                    if (c.name.isNotBlank() || pick.node.viewId.isNotBlank()) {
+                                        taughtNow += TaughtTapModel(
+                                            spec.id.key, screenName, buttonsNow.take(8), label, System.currentTimeMillis(), viewId = pick.node.viewId,
+                                        )
+                                        report.log(StepLevel.STEP, "you chose: tap '$label' (remembered if this run works)")
+                                    } else {
+                                        report.log(StepLevel.STEP, "you chose: tap '$label' (not remembered: it has no name or id to find it by)")
+                                    }
+                                    learn("taught", label)
+                                    driver.click(pick.node)
+                                    pause()
+                                }
+                                stuckKey = null
+                                end = maxOf(end, SystemClock.elapsedRealtime() + AFTER_SHOW_MS)
+                                continue
+                            }
+                            Pick.KeepWaiting -> {
+                                report.log(StepLevel.INFO, "you chose: keep waiting")
+                                stuckSince = SystemClock.elapsedRealtime()
+                                end = maxOf(end, SystemClock.elapsedRealtime() + STALL_EXTRA_MS)
+                                continue
+                            }
+                            Pick.MovedOn -> {
+                                report.log(StepLevel.INFO, "the screen changed by itself, carrying on")
+                                stuckKey = null
+                                continue
+                            }
+                            Pick.NoAnswer -> return fail(
+                                spec,
+                                "stuck on a screen AutoPost doesn't know ($screenName) and nobody answered which button to tap " +
+                                    "within ${SHOW_WAIT_SECONDS}s",
+                            )
+                            Pick.NothingToPick -> {
+                                // Not even an icon to tap: the app is busy, or needs Back.
+                                report.log(StepLevel.WARN, "$name shows nothing to tap. Asking you in the loader: keep waiting, or press Back")
+                                showOffer(Offer.STALL, listOf("Keep waiting", "Press Back"), "$name shows nothing to tap. Keep waiting, or press Back?")
+                                stuckSince = SystemClock.elapsedRealtime()
+                                delay(1000)
+                                continue
+                            }
+                            Pick.ShowOnApp -> showOnApp = true
+                        }
+                    }
+                    // 3. "I'll tap it on the app": let touches through and watch which button the person taps.
+                    when (val result = askPersonToShow(spec, pkg, name, screenName, buttonsNow, typed, job.live)) {
+                        is ShowResult.Tapped -> if (typed && ScreenAdvisor.isPublishWord(result.label)) {
+                            // The person tapped Post / Share themselves: that posts, even in a dry run.
+                            report.log(
+                                StepLevel.WARN,
+                                "you tapped '${result.label}' yourself: $name is posting it" +
+                                    if (job.live) "." else " (this was a DRY RUN, but your own tap really posts).",
+                            )
+                            val alias = TaughtTapModel(
+                                spec.id.key, screenName, buttonsNow.take(8), result.label, System.currentTimeMillis(),
+                                kind = TaughtTapModel.KIND_POST,
+                            )
+                            postAliases = postAliases + alias
+                            taughtNow += alias
+                            return afterPost(spec, pkg, name, job, kind, appVersion)
+                        } else {
+                            if (isSafeToReplay(result.label) && buttonsNow.any { it.equals(result.label, ignoreCase = true) }) {
+                                taughtNow += TaughtTapModel(spec.id.key, screenName, buttonsNow.take(8), result.label, System.currentTimeMillis())
+                                learn("taught", result.label)
+                                report.log(StepLevel.STEP, "you showed: tap '${result.label}' (remembered if this run works)")
+                            } else {
+                                report.log(StepLevel.INFO, "you tapped '${result.label}'; not remembered (a final or unsafe button)")
+                            }
+                        }
+                        ShowResult.MovedOn -> report.log(StepLevel.INFO, "the screen changed (not remembered: the app didn't say which button was tapped)")
+                        ShowResult.NoAnswer -> return fail(
+                            spec,
+                            "stuck on a screen AutoPost doesn't know ($screenName: ${buttonsNow.take(8).joinToString()}) " +
+                                "and nobody showed which button to tap within ${SHOW_WAIT_SECONDS}s",
+                        )
+                    }
+                    stuckKey = null
+                    end = maxOf(end, SystemClock.elapsedRealtime() + AFTER_SHOW_MS) // time for the rest of the run
+                    pause()
+                    continue
+                }
+                val left = (end - SystemClock.elapsedRealtime()) / 1000
                 val msg = if (typed) {
                     "caption done, waiting for the ${names(spec.postButton)} button (the app may still be processing or checking the upload)"
                 } else {
                     "nothing to tap yet, waiting for the screen to change"
                 }
                 waitNote("$msg${if (appSays.isNotEmpty()) ". App says: $appSays" else ""}. Gives up in ${left}s")
-                delay(1500)
+                delay(1000)
             }
         }
 
@@ -381,8 +695,15 @@ class PostingEngine(
             delay(1000)
             currentCoroutineContext().ensureActive()
             val now = driver.nodes()
-            val onPostScreen = driver.find(spec.postButton, now) != null && driver.find(spec.captionField, now) != null
-            val question = if (onPostScreen) null else findQuestion(now, pkg)
+            val behindPopup = findQuestion(now, pkg)?.takeIf { it.overScreen }
+            // A pop-up over the post screen (Instagram: "Share your posts to Facebook too") is a
+            // question, even though the post screen's buttons are still in the tree behind it.
+            val onPostScreen = behindPopup == null && (
+                ((driver.find(spec.postButton, now) ?: aliasPost(now)) != null &&
+                    (spec.captionInShare || driver.find(spec.captionField, now) != null)) ||
+                    (hidesElements(now, pkg) && wordFor(spec.postButton, readScreenWords()) != null)
+                )
+            val question = behindPopup ?: if (onPostScreen) null else findQuestion(now, pkg)
             when {
                 onPostScreen -> {
                     clearChecks = 0
@@ -442,6 +763,12 @@ class PostingEngine(
         return fail(spec, "$name did not finish the post within ${job.postWaitSeconds}s after tapping Post (still on its post screen)")
     }
 
+    /** [nodes] without the ones covering more than a third of the screen (players, backdrops). */
+    private fun buttonSized(nodes: List<UiNode>): List<UiNode> {
+        val screen = nodes.maxOfOrNull { it.bounds.right.toLong() * it.bounds.bottom } ?: return nodes
+        return nodes.filter { it.bounds.width().toLong() * it.bounds.height() * 3 <= screen }
+    }
+
     /**
      * A new question: let touches through our loader, ask the person to answer
      * on the phone, and wait. Returns the button they tapped, or null if nobody
@@ -484,6 +811,525 @@ class PostingEngine(
     }
 
     /**
+     * Opens the app normally and waits until it shows buttons
+     * (Facebook drops a share that arrives while it is closed).
+     */
+    private suspend fun openFirst(name: String, pkg: String) {
+        report.log(StepLevel.STEP, "opening $name first (it drops a share while it is closed)")
+        report.status("$name · opening the app first")
+        if (!driver.openApp(pkg)) {
+            report.log(StepLevel.WARN, "$name has no launcher screen to open; sharing straight away")
+            return
+        }
+        val until = SystemClock.elapsedRealtime() + OPEN_FIRST_MAX_MS
+        while (SystemClock.elapsedRealtime() < until) {
+            delay(1000)
+            if (driver.currentPackage() == pkg && driver.screenButtons(onScreen = driver.nodes()).isNotEmpty()) break
+        }
+        pause(2000, 3000) // let it finish loading before the share arrives
+    }
+
+    /**
+     * The caption box already has text: this is an unfinished post from before
+     * (the person's own, or one an earlier run left), probably with other photos.
+     * Typing over it could post the wrong things, so stop and say so.
+     */
+    private suspend fun leftoverPost(spec: PlatformSpec, box: UiNode): PostResultEntity {
+        val old = box.typedText.replace(Regex("\\s+"), " ").take(60)
+        return fail(
+            spec,
+            "${spec.id.label} reopened an unfinished post from before (its text says “$old”), not a new one with this " +
+                "run's media. Open ${spec.id.label}, finish or discard that post, then run again.",
+        )
+    }
+
+    /**
+     * After a dry run: back out and throw away AutoPost's own test post, so the
+     * app doesn't bring it back on the next share. Taps the platforms.json
+     * "dryRunCleanup" buttons in priority order; stops after the discard.
+     */
+    private suspend fun cleanUpTestPost(spec: PlatformSpec, pkg: String) {
+        // TikTok: Back once leaves its post screen (no "discard?" question), so the next share starts fresh.
+        repeat(spec.dryRunBack) {
+            if (driver.currentPackage() != pkg) return
+            report.log(StepLevel.INFO, "clean-up: press Back (leave the test post)")
+            driver.back()
+            pause()
+            driver.waitForIdle()
+        }
+        if (spec.dryRunBack > 0) {
+            // A "discard?" question after our own Back is about our test post.
+            findQuestion(driver.nodes(), pkg)?.buttons?.firstOrNull { THROW_AWAY_ANSWER.matches(it.label.lowercase()) }?.let {
+                report.log(StepLevel.INFO, "clean-up: tap '${it.label}' (throw away the test post)")
+                driver.click(it)
+                pause()
+            }
+        }
+        if (spec.dryRunCleanup.isEmpty()) return
+        repeat(CLEANUP_MAX_TAPS) { tap ->
+            if (driver.currentPackage() != pkg) return
+            // After our own Back / Close, the app may ask "Discard post?" in its own words.
+            // Then (and only then) its throw-away button is certain to be about our test post.
+            val question = findQuestion(driver.nodes(), pkg)?.takeIf { tap > 0 }
+            // YouTube: "Delete edits?" → "Continue". A plain yes only counts when the title says it throws away.
+            val asksToThrowAway = question != null && THROW_AWAY.any { it in question.title.lowercase() }
+            // The question first: the button we tapped may still be in the tree behind it.
+            val node = question?.buttons?.firstOrNull { THROW_AWAY_ANSWER.matches(it.label.lowercase()) }
+                ?: question?.takeIf { asksToThrowAway }?.buttons?.firstOrNull { PLAIN_YES.matches(it.label.lowercase()) }
+                ?: driver.find(spec.dryRunCleanup)
+                ?: return
+            report.log(StepLevel.INFO, "clean-up: tap '${node.label}' (throw away the test post)")
+            driver.click(node)
+            pause()
+            driver.waitForIdle()
+            if (asksToThrowAway || THROW_AWAY.any { it in node.label.lowercase() }) {
+                report.log(StepLevel.OK, "clean-up: test post thrown away")
+                return
+            }
+        }
+    }
+
+    /** What the loader offers while AutoPost waits (answered without stopping the run). */
+    private enum class Offer { SKIP, STALL }
+
+    private var offer: Offer? = null
+
+    /** Shows [choices] in the loader while the run keeps watching the screen. */
+    private fun showOffer(kind: Offer, choices: List<String>, hint: String) {
+        offer = kind
+        driver.askInLoader(choices, emptyList(), hint)
+    }
+
+    private fun clearOffer() {
+        if (offer == null) return
+        offer = null
+        driver.clearLoaderQuestion()
+    }
+
+    /** Status lines where Back got the run going again: remembered if the run then works. */
+    private val stallBacksNow = LinkedHashSet<String>()
+
+    /** "Syncing sounds 45%..." → "Syncing sounds" (the same stall, whatever the numbers). */
+    private fun stallKey(status: String) = "stuck: " + status.replace(Regex("[\\d%.…]+"), " ").replace(Regex("\\s+"), " ").trim()
+
+    /** What helped last time this app hung on [status] ("Back"), or null. */
+    private fun stallAnswer(spec: PlatformSpec, status: String): String? =
+        if (testNoMemory) null else memory.answerFor(spec.id, stallKey(status))?.button
+
+    private suspend fun pressBackOnStall(spec: PlatformSpec, status: String, byYou: Boolean) {
+        if (byYou) {
+            report.log(StepLevel.STEP, "you chose: press Back" + if (status.isNotBlank()) " (${spec.id.label} was stuck on “$status”)" else "")
+        }
+        if (status.isNotBlank()) stallBacksNow += status
+        driver.back()
+        pause()
+    }
+
+    /** What the person picked from the numbered buttons. */
+    private sealed interface Pick {
+        class Tap(val node: UiNode, val candidate: Candidate) : Pick
+        data object ShowOnApp : Pick
+        data object KeepWaiting : Pick
+        data object NothingToPick : Pick
+        data object MovedOn : Pick
+        data object NoAnswer : Pick
+    }
+
+    /**
+     * No rule and no sure guess: numbered yellow boxes around the buttons on
+     * screen (icons without a name too), and "which one moves the post on?"
+     * in the loader. AutoPost's best guesses come first. Buttons that throw
+     * away, close, pay or log out are left out; Post / Share only after the caption.
+     */
+    private suspend fun askWhichButton(
+        spec: PlatformSpec,
+        job: PostJobEntity,
+        pkg: String,
+        name: String,
+        onScreen: List<UiNode>,
+        typed: Boolean,
+        buttonsNow: List<String>,
+    ): Pick {
+        val (candidates, nodes) = lookAtScreen(onScreen, pkg)
+        val (width, height) = screenSize(onScreen)
+        val usable = candidates.filter { it.enabled && !ScreenAdvisor.isDanger(it) && (typed || !ScreenAdvisor.isPublish(it)) }
+        if (usable.isEmpty()) return Pick.NothingToPick
+        val guesses = ScreenAdvisor.forward(usable, width, height, memory.forwardLabels()).ranked.map { it.candidate }
+        // After the caption the Post / Share button comes first (in a dry run AutoPost still stops before it).
+        val publish = if (typed) usable.filter { ScreenAdvisor.isPublish(it) } else emptyList()
+        val rest = usable.sortedWith(compareBy({ ScreenAdvisor.isUnlikely(it) }, { it.box.top / 60 }, { it.box.left }))
+        val order = (publish + guesses + rest)
+            .distinctBy { it.id }
+            .take(MAX_PICK)
+        val choices = order.mapIndexed { i, c -> "${i + 1} · ${c.shownName.ifBlank { "icon, ${where(c.box, onScreen)}" }}" } +
+            listOf(if (job.live) "I'll tap it on the app" else "I'll tap it on the app (not Post / Share)", "Keep waiting")
+        val marks = order.mapIndexed { i, c ->
+            ProgressOverlay.Mark(Rect(c.box.left, c.box.top, c.box.right, c.box.bottom), "${i + 1}")
+        }
+        report.log(
+            StepLevel.WARN,
+            "$name shows a screen AutoPost doesn't know. Asking you which button moves the post on: " +
+                choices.take(order.size).joinToString(" / "),
+        )
+        recorder.saveDebug(driver, "${spec.id.key}_pick")
+        val key = buttonsNow.joinToString("|")
+        val until = SystemClock.elapsedRealtime() + SHOW_WAIT_SECONDS * 1000L
+        driver.askInLoader(choices, marks, "Tap the number of the button that moves the post on")
+        try {
+            while (SystemClock.elapsedRealtime() < until) {
+                val left = (until - SystemClock.elapsedRealtime()) / 1000
+                report.status("$name: which button goes on?", "The buttons are numbered in yellow. ${left}s")
+                delay(300)
+                val picked = driver.loaderAnswer()
+                if (picked != null) {
+                    report.log(StepLevel.INFO, "you answered: ${choices[picked]}")
+                    return when {
+                        picked < order.size -> {
+                            val c = order[picked]
+                            val node = nodes[c.id]
+                            if (node.refresh()) Pick.Tap(node, c) else Pick.MovedOn
+                        }
+                        picked == order.size -> Pick.ShowOnApp
+                        else -> Pick.KeepWaiting
+                    }
+                }
+                val now = driver.screenButtons(limit = 40, onScreen = driver.nodes())
+                if (now.joinToString("|") != key && driver.currentPackage() == pkg) return Pick.MovedOn
+            }
+            return Pick.NoAnswer
+        } finally {
+            driver.clearLoaderQuestion()
+        }
+    }
+
+    /** "top right", "bottom middle" ...: where an icon without a name is. */
+    private fun where(b: Box, onScreen: List<UiNode>): String {
+        val (w, h) = screenSize(onScreen)
+        val cx = (b.left + b.right) / 2
+        val cy = (b.top + b.bottom) / 2
+        val row = when {
+            cy < h / 3 -> "top"
+            cy > h * 2 / 3 -> "bottom"
+            else -> "middle"
+        }
+        val col = when {
+            cx < w / 3 -> "left"
+            cx > w * 2 / 3 -> "right"
+            else -> "centre"
+        }
+        return "$row $col"
+    }
+
+    /** What the advisor did on its own. */
+    private sealed interface Smart {
+        /** Sure about the button that goes on: tap it. */
+        class Tap(val node: UiNode, val advice: Advice) : Smart
+        /** Sure about the renamed Post button: the loop now treats it as Post. */
+        class PostFound(val label: String) : Smart
+    }
+
+    /** Guesses the advisor was not sure about, kept to ask the person if the screen stays. */
+    private class Guess(val key: String, val advice: List<Advice>, val nodes: List<UiNode>, val isPost: Boolean)
+
+    private sealed interface GuessAnswer {
+        class Tap(val node: UiNode, val advice: Advice) : GuessAnswer
+        data object PostConfirmed : GuessAnswer
+        data object ShowMe : GuessAnswer
+        data object MovedOn : GuessAnswer
+        data object NoAnswer : GuessAnswer
+    }
+
+    /**
+     * The advisor's look at a screen the rules don't know. Taps by itself only
+     * when the clues agree ([Verdict.sure]); otherwise keeps its guesses in
+     * [pendingGuess], asked in the loader if the screen doesn't change.
+     */
+    private suspend fun advise(
+        spec: PlatformSpec,
+        name: String,
+        pkg: String,
+        onScreen: List<UiNode>,
+        buttonsNow: List<String>,
+        typed: Boolean,
+        key: String,
+    ): Smart? {
+        val (candidates, nodes) = lookAtScreen(onScreen, pkg)
+        if (candidates.isEmpty()) return null
+        val (width, height) = screenSize(onScreen)
+        val screen = driver.screenName()
+        if (typed) {
+            val post = ScreenAdvisor.forPost(candidates, width, height)
+            post.sure?.let { advice ->
+                val alias = TaughtTapModel(
+                    spec.id.key, screen, buttonsNow.take(8), advice.candidate.shownName, System.currentTimeMillis(),
+                    viewId = nodes[advice.candidate.id].viewId, kind = TaughtTapModel.KIND_POST, by = TaughtTapModel.BY_AUTOPOST,
+                )
+                postAliases = postAliases + alias
+                taughtNow += alias
+                report.log(
+                    StepLevel.WARN,
+                    "$name's Post button isn't called ${names(spec.postButton)} any more. AutoPost is sure it is now $advice. " +
+                        "Put the new word in platforms.json \"post\" when you can.",
+                )
+                return Smart.PostFound(advice.candidate.shownName)
+            }
+            if (post.ranked.isNotEmpty()) {
+                pendingGuess = Guess(key, post.ranked, nodes, isPost = true)
+                report.log(StepLevel.INFO, "AutoPost's guess for the Post button: ${post.ranked.first()}. Not sure enough to tap: it asks you if nothing else turns up.")
+                return null
+            }
+        }
+        val forward = ScreenAdvisor.forward(candidates, width, height, memory.forwardLabels(), triedByScreen[key].orEmpty())
+        forward.sure?.let { advice ->
+            val node = nodes[advice.candidate.id]
+            triedByScreen.getOrPut(key) { HashSet() } += ScreenAdvisor.norm(advice.candidate.shownName)
+            taughtNow += TaughtTapModel(
+                spec.id.key, screen, buttonsNow.take(8), advice.candidate.shownName, System.currentTimeMillis(),
+                viewId = node.viewId, by = TaughtTapModel.BY_AUTOPOST,
+            )
+            return Smart.Tap(node, advice)
+        }
+        if (forward.ranked.isNotEmpty()) {
+            pendingGuess = Guess(key, forward.ranked, nodes, isPost = false)
+            report.log(StepLevel.INFO, "AutoPost's guesses: ${forward.ranked.joinToString("; ")}. Not sure enough to tap: it asks you if the screen stays.")
+        }
+        return null
+    }
+
+    /**
+     * The tappable things on screen, named for the advisor: their own name, else
+     * the words inside them (child labels), else the words read from a screenshot.
+     */
+    private suspend fun lookAtScreen(onScreen: List<UiNode>, pkg: String): Pair<List<Candidate>, List<UiNode>> {
+        val nodes = buttonSized(onScreen).filter {
+            it.isVisible && it.packageName == pkg && it.isClickable && !it.isEditable && !it.bounds.isEmpty
+        }
+        val labels = onScreen.filter { it.isVisible && !it.isClickable && it.text.isNotBlank() }
+        fun ownName(n: UiNode) = n.text.ifBlank { n.desc }.replace(Regex("\\s+"), " ").trim()
+        fun childName(n: UiNode): String {
+            val b = n.bounds
+            return labels.filter { b.contains(it.bounds) }.take(2).joinToString(" ") { it.text.replace(Regex("\\s+"), " ").trim() }
+        }
+        val named = nodes.map { ownName(it).ifBlank { childName(it) } }
+        // Only icons with no name at all need the picture read.
+        val words = if (named.any { it.isBlank() }) {
+            driver.capture()?.let { bitmap ->
+                try {
+                    textReader.read(bitmap)
+                } finally {
+                    bitmap.recycle()
+                }
+            }.orEmpty()
+        } else {
+            emptyList()
+        }
+        val candidates = nodes.mapIndexed { i, n ->
+            val b = n.bounds
+            val read = if (named[i].isBlank()) {
+                words.filter { b.contains(it.bounds.centerX(), it.bounds.centerY()) }.joinToString(" ") { it.text }
+            } else {
+                ""
+            }
+            Candidate(i, named[i], read, n.viewId, Box(b.left, b.top, b.right, b.bottom), n.isEnabled)
+        }
+        return candidates to nodes
+    }
+
+    private fun screenSize(onScreen: List<UiNode>): Pair<Int, Int> {
+        val w = onScreen.maxOfOrNull { it.bounds.right } ?: 1
+        val h = onScreen.maxOfOrNull { it.bounds.bottom } ?: 1
+        return w.coerceAtLeast(1) to h.coerceAtLeast(1)
+    }
+
+    /**
+     * Asks the person in the loader about AutoPost's guess, with a box around
+     * the button it means. For Post: "is this the Post button?". Otherwise:
+     * which of up to two buttons goes on, or "I'll tap it myself".
+     */
+    private suspend fun askAboutGuess(spec: PlatformSpec, pkg: String, name: String, guess: Guess, buttonsNow: List<String>): GuessAnswer {
+        val first = guess.advice.first()
+        val firstName = first.candidate.shownName.ifBlank { "the marked button" }
+        val choices = if (guess.isPost) {
+            listOf("Yes, '$firstName' posts it", "No, it's another button")
+        } else {
+            guess.advice.take(2).map { "Tap '${it.candidate.shownName.ifBlank { "the marked button" }}'" } + "I'll tap it on the app"
+        }
+        val question = if (guess.isPost) {
+            "Is '$firstName' $name's Post button now?"
+        } else {
+            "$name shows a screen AutoPost doesn't know. Which button goes on?"
+        }
+        report.log(StepLevel.WARN, "$question AutoPost's guess: $first. Asking you in the loader.")
+        recorder.saveDebug(driver, "${spec.id.key}_guess")
+        val key = buttonsNow.joinToString("|")
+        val until = SystemClock.elapsedRealtime() + SHOW_WAIT_SECONDS * 1000L
+        driver.askInLoader(choices, Rect(guess.nodes[first.candidate.id].bounds))
+        try {
+            while (SystemClock.elapsedRealtime() < until) {
+                val left = (until - SystemClock.elapsedRealtime()) / 1000
+                report.status("$name: is AutoPost right?", "$question (marked in yellow) ${left}s")
+                delay(300)
+                val picked = driver.loaderAnswer()
+                if (picked != null) {
+                    report.log(StepLevel.INFO, "you answered: ${choices[picked]}")
+                    return when {
+                        guess.isPost && picked == 0 -> {
+                            val alias = TaughtTapModel(
+                                spec.id.key, driver.screenName(), buttonsNow.take(8), first.candidate.shownName, System.currentTimeMillis(),
+                                viewId = guess.nodes[first.candidate.id].viewId, kind = TaughtTapModel.KIND_POST,
+                            )
+                            postAliases = postAliases + alias
+                            taughtNow += alias
+                            GuessAnswer.PostConfirmed
+                        }
+                        guess.isPost -> GuessAnswer.ShowMe
+                        picked < guess.advice.size.coerceAtMost(2) -> {
+                            val advice = guess.advice[picked]
+                            val node = guess.nodes[advice.candidate.id]
+                            if (!node.refresh()) return GuessAnswer.MovedOn
+                            taughtNow += TaughtTapModel(
+                                spec.id.key, driver.screenName(), buttonsNow.take(8),
+                                advice.candidate.shownName.ifBlank { "icon" }, System.currentTimeMillis(), viewId = node.viewId,
+                            )
+                            GuessAnswer.Tap(node, advice)
+                        }
+                        else -> GuessAnswer.ShowMe
+                    }
+                }
+                val now = driver.screenButtons(limit = 40, onScreen = driver.nodes())
+                if (now.joinToString("|") != key && driver.currentPackage() == pkg) return GuessAnswer.MovedOn
+            }
+            return GuessAnswer.NoAnswer
+        } finally {
+            driver.clearLoaderQuestion()
+        }
+    }
+
+    /** The renamed Post button, if one learned or found is on screen. */
+    /** When the words of a hidden screen were last read (a screenshot each time, so not every loop). */
+    private var hiddenReadAt = 0L
+    private var lastHiddenNote: String? = null
+
+    /**
+     * True when the app's window shows AutoPost nothing it could tap or read: no text, no
+     * description, nothing tappable. YouTube's "Add details" does this; a loading screen
+     * does too, which is why its words are read before anything is done.
+     */
+    private fun hidesElements(onScreen: List<UiNode>, pkg: String): Boolean =
+        onScreen.none { it.packageName == pkg && it.isVisible && (it.text.isNotBlank() || it.desc.isNotBlank() || it.isClickable) }
+
+    /** The words on screen with their positions (on-device text reading, no internet). */
+    private suspend fun readScreenWords(): List<ScreenWords> =
+        driver.capture()?.let { textReader.read(it) }.orEmpty()
+
+    /** The first word on screen that one of [selectors] names (by its text or description pattern). */
+    private fun wordFor(selectors: List<Selector>, words: List<ScreenWords>): ScreenWords? =
+        words.firstOrNull { w ->
+            val said = w.text.trim()
+            selectors.any { s -> listOfNotNull(s.text, s.desc).any { it.matches(said) } }
+        }
+
+    /** The end of a dry run: log it, remember the path, throw the test post away (unless kept open). */
+    private suspend fun stopDryRun(
+        spec: PlatformSpec,
+        job: PostJobEntity,
+        pkg: String,
+        kind: String,
+        appVersion: String,
+        label: String,
+        shot: String?,
+        dump: String?,
+    ): PostResultEntity {
+        report.log(StepLevel.OK, "DRY RUN: stopped before tapping '$label'. Nothing was posted.")
+        rememberPath(spec, kind, appVersion)
+        if (job.keepOpen) {
+            report.log(StepLevel.INFO, "TEST: post screen left open")
+        } else {
+            cleanUpTestPost(spec, pkg)
+            driver.home()
+        }
+        return PostResultEntity(spec.id, PostStatus.DRY_RUN, "stopped before '$label'", 0.0, shot, dump)
+    }
+
+    private fun aliasPost(onScreen: List<UiNode>): UiNode? = postAliases.firstNotNullOfOrNull { alias ->
+        onScreen.firstOrNull { isSameButton(it, alias) }
+    }
+
+    /** [n] is the button [t] remembers: same name, or (an icon named only from the picture) the same id. */
+    private fun isSameButton(n: UiNode, t: TaughtTapModel): Boolean {
+        if (!n.isVisible) return false
+        if (n.text.equals(t.label, ignoreCase = true) || n.desc.equals(t.label, ignoreCase = true)) return true
+        return t.viewId.isNotBlank() && n.viewId == t.viewId && n.isClickable && n.text.isBlank() && n.desc.isBlank()
+    }
+
+    /** What happened when the person was asked to show the way. */
+    private sealed interface ShowResult {
+        data class Tapped(val label: String) : ShowResult
+        /** The screen changed without a tap (it was only loading). */
+        data object MovedOn : ShowResult
+        data object NoAnswer : ShowResult
+    }
+
+    /**
+     * A screen none of the rules know: let touches through our loader and ask
+     * the person to tap the button that moves the post forward. Their tap is
+     * seen by the accessibility service and remembered once the run works.
+     */
+    private suspend fun askPersonToShow(
+        spec: PlatformSpec,
+        pkg: String,
+        name: String,
+        screenName: String,
+        buttonsNow: List<String>,
+        typed: Boolean,
+        live: Boolean,
+    ): ShowResult {
+        val final = names(spec.postButton)
+        report.log(
+            StepLevel.WARN,
+            "$name shows a screen AutoPost doesn't know ($screenName: ${buttonsNow.take(8).joinToString()}). " +
+                "Tap the button that moves the post forward on the phone. " +
+                if (live) "Not $final: AutoPost taps that itself." else "This is a DRY RUN: don't tap Post / Share, that really posts.",
+        )
+        recorder.saveDebug(driver, "${spec.id.key}_unknown")
+        val key = buttonsNow.joinToString("|")
+        val askedAt = SystemClock.uptimeMillis()
+        val until = SystemClock.elapsedRealtime() + SHOW_WAIT_SECONDS * 1000L
+        driver.letPersonTap(true)
+        try {
+            while (SystemClock.elapsedRealtime() < until) {
+                val left = (until - SystemClock.elapsedRealtime()) / 1000
+                report.status(
+                    "$name needs you once",
+                    if (live) "Tap the button that continues (not $final). ${left}s" else "Tap the button that continues. Dry run: NOT Post / Share. ${left}s",
+                )
+                delay(500)
+                driver.lastTapSince(askedAt)?.let { return ShowResult.Tapped(it) }
+                val now = driver.screenButtons(limit = 40, onScreen = driver.nodes())
+                if (now.joinToString("|") != key && driver.currentPackage() == pkg) return ShowResult.MovedOn
+            }
+            return ShowResult.NoAnswer
+        } finally {
+            driver.letPersonTap(false)
+        }
+    }
+
+    /** A button the person showed for this screen before, if it is on screen now. */
+    private fun taughtTap(onScreen: List<UiNode>, buttonsNow: List<String>): Pair<TaughtTapModel, UiNode>? {
+        if (taught.isEmpty()) return null
+        val screenName = driver.screenName()
+        val now = buttonsNow.map { it.lowercase() }.toSet()
+        return taught.asSequence()
+            .filter { isSafeToReplay(it.label) }
+            .filter { t ->
+                val before = t.seen.map { it.lowercase() }.toSet()
+                t.screen == screenName || (before.isNotEmpty() && (before intersect now).size * 2 >= before.size)
+            }
+            .mapNotNull { t -> onScreen.firstOrNull { n -> isSameButton(n, t) }?.let { t to it } }
+            .firstOrNull()
+    }
+
+    /**
      * A remembered tap for the screen showing now: a step from the last run
      * that worked, on a screen with the same name or mostly the same buttons,
      * whose button is on screen now. Never Post / Share, never Discard / Delete.
@@ -513,6 +1359,11 @@ class PostingEngine(
 
     /** Saves this run's path; says so if the app's steps changed since last time. */
     private fun rememberPath(spec: PlatformSpec, kind: String, appVersion: String) {
+        if (testNoMemory) {
+            report.log(StepLevel.INFO, "TEST: would remember ${path(learnedSteps)}" +
+                taughtNow.joinToString("") { "; '${it.label}' (${it.kind}, by ${it.by})" })
+            return
+        }
         val before = recalled
         val now = learnedSteps.toList()
         when {
@@ -524,6 +1375,21 @@ class PostingEngine(
                 )
         }
         memory.remember(spec.id, kind, appVersion, now)
+        stallBacksNow.forEach { status ->
+            memory.rememberAnswer(spec.id, stallKey(status), "Back", listOf("Keep waiting", "Back"))
+            report.log(StepLevel.OK, "learned: when ${spec.id.label} hangs on “$status”, AutoPost presses Back by itself")
+        }
+        if (taughtNow.isNotEmpty()) {
+            memory.rememberTaught(spec.id, taughtNow.toList())
+            val (yours, its) = taughtNow.partition { it.by == TaughtTapModel.BY_YOU }
+            fun describe(t: TaughtTapModel) = if (t.kind == TaughtTapModel.KIND_POST) "'${t.label}' is the Post button" else "on ${t.screen} tap '${t.label}'"
+            if (yours.isNotEmpty()) {
+                report.log(StepLevel.OK, "learned from you: " + yours.joinToString(transform = ::describe) + ". AutoPost does it by itself next time.")
+            }
+            if (its.isNotEmpty()) {
+                report.log(StepLevel.OK, "AutoPost worked out and remembered: " + its.joinToString(transform = ::describe) + ".")
+            }
+        }
     }
 
     private suspend fun fail(spec: PlatformSpec, why: String): PostResultEntity {
@@ -561,6 +1427,49 @@ class PostingEngine(
     private companion object {
         /** Remembered steps that may be tapped again when the rules find nothing. */
         val REPLAYABLE = setOf("choose", "next", "dismiss")
+
+        /** Dry-run clean-up: at most this many taps. */
+        const val CLEANUP_MAX_TAPS = 5
+
+        /** A clean-up tap with one of these words threw the test post away: stop there. */
+        val THROW_AWAY = setOf("discard", "delete", "throw away", "don't save", "don’t save")
+
+        /** A question's answer that throws the post away (dry-run clean-up only). */
+        /** A yes to a question whose title already says it throws away ("Delete edits?" → "Continue"). */
+        val PLAIN_YES = Regex("^(continue|ok|okay|yes)$")
+        val THROW_AWAY_ANSWER = Regex("^(discard|discard post|discard changes|delete|delete draft|throw away|don.?t save)$")
+
+        /** "openFirst": the longest wait for the app to show its own screen. */
+        const val OPEN_FIRST_MAX_MS = 20_000L
+
+        /** After this long on one screen the loader offers "Don't wait: ask me now". */
+        const val OFFER_SKIP_AFTER_MS = 3_000L
+        /** How often a screen that hides its elements is read from a screenshot. */
+        const val HIDDEN_READ_EVERY_MS = 2_500L
+
+        /** The app shows the same status ("Syncing sounds...") this long: offer Keep waiting / Press Back. */
+        const val STALL_ASK_AFTER_MS = 25_000L
+
+        /** "Keep waiting" gives the app this much more time. */
+        const val STALL_EXTRA_MS = 60_000L
+
+        /** At most this many numbered buttons in "which one goes on?". */
+        const val MAX_PICK = 6
+
+        /** Same screen for this long and AutoPost has a guess it isn't sure of: ask in the loader. */
+        const val ASK_GUESS_AFTER_MS = 6_000L
+
+        /** Same screen, nothing to tap, for this long: ask the person to show the way. */
+        const val TEACH_AFTER_MS = 8_000L
+
+        /** After the caption the app may still be processing: wait longer before asking. */
+        const val TEACH_AFTER_CAPTION_MS = 15_000L
+
+        /** How long the person has to show the button. */
+        const val SHOW_WAIT_SECONDS = 120
+
+        /** Time left for the rest of the run after the person showed the way. */
+        const val AFTER_SHOW_MS = 90_000L
 
         /** How long a new question waits for the person's answer. */
         const val ANSWER_WAIT_SECONDS = 120

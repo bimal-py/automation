@@ -37,6 +37,8 @@ class CheckRunReadinessUseCase @Inject constructor(
         PlatformId.TIKTOK -> SetupCheckId.APP_TIKTOK
         PlatformId.INSTAGRAM -> SetupCheckId.APP_INSTAGRAM
         PlatformId.FACEBOOK -> SetupCheckId.APP_FACEBOOK
+        PlatformId.YOUTUBE -> SetupCheckId.APP_YOUTUBE
+        PlatformId.PINTEREST -> SetupCheckId.APP_PINTEREST
     }
 }
 

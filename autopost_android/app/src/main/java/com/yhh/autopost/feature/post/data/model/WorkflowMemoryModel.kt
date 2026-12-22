@@ -12,7 +12,38 @@ data class WorkflowMemoryModel(
     val workflows: List<LearnedWorkflowModel> = emptyList(),
     /** Questions apps asked after Post, and the answer that got the post through. */
     val answers: List<LearnedAnswerModel> = emptyList(),
+    /** Buttons the person showed on screens AutoPost did not know. */
+    val taught: List<TaughtTapModel> = emptyList(),
 )
+
+/**
+ * "On this screen AutoPost was stuck; the person tapped X and the run worked."
+ * Next time the same screen shows, AutoPost taps X by itself.
+ */
+@Serializable
+data class TaughtTapModel(
+    val app: String,
+    /** The screen's name, e.g. "MediaCaptureActivity". */
+    val screen: String,
+    /** Some buttons that were on it: how it is recognised later. */
+    val seen: List<String> = emptyList(),
+    /** The button tapped: its name, or the words read on it (see [viewId]). */
+    val label: String,
+    val learnedAt: Long = 0,
+    /** Its id, to find an icon again whose name was only read from the screenshot. */
+    val viewId: String = "",
+    /** "next": goes on to the next screen. "post": the final Post button under a new name. */
+    val kind: String = KIND_NEXT,
+    /** Who worked it out: "you" (the person showed or confirmed it) or "autopost" (AutoPost was sure). */
+    val by: String = BY_YOU,
+) {
+    companion object {
+        const val KIND_NEXT = "next"
+        const val KIND_POST = "post"
+        const val BY_YOU = "you"
+        const val BY_AUTOPOST = "autopost"
+    }
+}
 
 /**
  * "TikTok asked X, the person tapped Y, and the post went through."
