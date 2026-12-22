@@ -1,5 +1,8 @@
 package com.yhh.autopost.core.designsystem.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -11,6 +14,9 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -56,6 +62,18 @@ fun AppTheme(
         dark -> AppColorSchemes.dark
         else -> AppColorSchemes.light
     }
+    // Status / navigation bar icons: dark on a light theme, light on a dark one, also when
+    // the chosen theme differs from the phone's (enableEdgeToEdge only follows the phone).
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = view.context.findActivity()?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     // Follow the phone's font size, but only between MIN and MAX_FONT_SCALE,
     // so the biggest setting can't push buttons off the screen.
     val density = LocalDensity.current
@@ -96,4 +114,11 @@ object AppTheme {
         get() = MaterialTheme.shapes
 
     val spacing: AppSpacing get() = AppSpacing
+}
+
+/** The Activity behind a Compose view (its context may be wrapped). */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

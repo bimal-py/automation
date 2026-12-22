@@ -11,8 +11,9 @@
     "Option types: 'switch' (values on / off) and 'choice' (one of 'choices'). 'open' is tapped first when the option is not on screen (e.g. 'More options'). 'close' is tapped to leave that sheet; without it AutoPost presses Back.",
     "'media': what the app takes in one post. photos / videos: true or false; mixed: photos and videos together; maxItems: most items; maxVideos: most videos. An app that can't take the chosen items is skipped (the Post tab says why). These limits are a careful first guess: raise them if a dry run shows the app takes more.",
     "Tested on TikTok 48.2 (2026-12-21): photos only → a photo post (swipeable); one video, several videos, or photos + videos → TikTok joins them into ONE video.",
-    "'photoShareComponents': share screens used for photos or several items (Instagram: the feed, so a carousel is made, not a Reel). Left out = 'shareComponents'.",
-    "confirm: answers that finish the post when the app asks \"are you sure?\" right after Post (TikTok: \"Confirm that Everyone can see your post\" → Confirm). Never Cancel/Discard/Delete. A question that is not listed here is NOT guessed: the run waits for you to answer it on the phone, then remembers your answer (learned/workflows.json, \"answers\")."
+    "confirm: answers that finish the post when the app asks \"are you sure?\" right after Post (TikTok: \"Confirm that Everyone can see your post\" → Confirm). Never Cancel/Discard/Delete. A question that is not listed here is NOT guessed: the run waits for you to answer it on the phone, then remembers your answer (learned/workflows.json, \"answers\").",
+    "Instagram 459: after typing the caption of a photo post, the caption sheet stays open over the post screen; its ✓ tick (desc \"Finished\") closes it so Share shows. It is in Instagram's \"next\" after \"Next\", and is only tapped while Share is not on screen.",
+    "Instagram 459 (2026-12-22): ShareHandlerActivity opens the Reel editor for one video and the post editor for one photo (ReelShareHandlerActivity with one item only opens the home feed). Several items: Instagram has switched off its multi-photo share screen (ShareHandlerActivityMultipleFeedAlias is disabled), so several photos/videos become ONE Reel via ReelShareHandlerActivity. The alias stays first in multiShareComponents so it is used again if Instagram turns it back on."
   ],
   "common": {
     "textBox": "android\\.widget\\.(EditText|AutoCompleteTextView|MultiAutoCompleteTextView)",
@@ -300,11 +301,14 @@
         "com.instagram.android"
       ],
       "shareComponents": [
-        "com.instagram.android/com.instagram.share.handleractivity.ReelShareHandlerActivity",
         "com.instagram.android/com.instagram.share.handleractivity.ShareHandlerActivity"
       ],
       "photoShareComponents": [
         "com.instagram.android/com.instagram.share.handleractivity.ShareHandlerActivity"
+      ],
+      "multiShareComponents": [
+        "com.instagram.android/com.instagram.share.handleractivity.ShareHandlerActivityMultipleFeedAlias",
+        "com.instagram.android/com.instagram.share.handleractivity.ReelShareHandlerActivity"
       ],
       "media": {
         "photos": true,
@@ -316,6 +320,14 @@
       "choose": [
         {
           "button": "^(just once|once)$"
+        }
+      ],
+      "next": [
+        {
+          "button": "^next$"
+        },
+        {
+          "desc": "^finished$"
         }
       ],
       "post": [

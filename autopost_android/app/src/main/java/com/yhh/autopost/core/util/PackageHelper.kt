@@ -1,5 +1,6 @@
 package com.yhh.autopost.core.util
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -25,6 +26,13 @@ class PackageHelper @Inject constructor(@ApplicationContext private val context:
         val intent = Intent(action).setType(mime).setPackage(packageName)
         return pm.queryIntentActivities(intent, 0)
             .map { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
+    }
+
+    /** Does the app have this screen ("pkg/full.ActivityName"), listed for a type or not? */
+    @Suppress("DEPRECATION")
+    fun hasActivity(component: String): Boolean {
+        val name = ComponentName.unflattenFromString(component) ?: return false
+        return runCatching { pm.getActivityInfo(name, 0) }.isSuccess
     }
 
     /** The app's version, like "48.2.4", or "" if it is not installed. */

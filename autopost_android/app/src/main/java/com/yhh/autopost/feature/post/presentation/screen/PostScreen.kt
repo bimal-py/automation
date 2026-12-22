@@ -32,6 +32,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -70,6 +72,7 @@ import com.yhh.autopost.feature.post.presentation.viewmodel.PostViewModel
 /** Gets the ViewModel and its state, handles one-time things, then draws [PostContent]. */
 @Composable
 fun PostScreen(
+    onOpenSettings: () -> Unit,
     onOpenSetup: () -> Unit,
     onOpenRun: (String) -> Unit,
     viewModel: PostViewModel = hiltViewModel(),
@@ -101,6 +104,7 @@ fun PostScreen(
         state = uiState,
         snackbar = snackbar,
         actions = PostActions(
+            onOpenSettings = onOpenSettings,
             onOpenSetup = onOpenSetup,
             onOpenRun = onOpenRun,
             onClearForm = viewModel::onClearForm,
@@ -125,6 +129,7 @@ fun PostScreen(
 
 /** Everything the screen can ask for, so [PostContent] doesn't need the ViewModel. */
 data class PostActions(
+    val onOpenSettings: () -> Unit,
     val onOpenSetup: () -> Unit,
     val onOpenRun: (String) -> Unit,
     val onClearForm: () -> Unit,
@@ -177,7 +182,13 @@ private fun PostContent(state: PostUiState, snackbar: SnackbarHostState, actions
 
     Scaffold(
         containerColor = AppTheme.colors.background,
-        topBar = { PostTopBar(canClear = state.hasInput && editable, onClear = actions.onClearForm) },
+        topBar = {
+            PostTopBar(
+                canClear = state.hasInput && editable,
+                onClear = actions.onClearForm,
+                onOpenSettings = actions.onOpenSettings,
+            )
+        },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(
@@ -282,9 +293,12 @@ private fun PostContent(state: PostUiState, snackbar: SnackbarHostState, actions
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PostTopBar(canClear: Boolean, onClear: () -> Unit) {
+private fun PostTopBar(canClear: Boolean, onClear: () -> Unit, onOpenSettings: () -> Unit) {
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = AppTheme.colors.background),
+        navigationIcon = {
+            IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, contentDescription = "Settings") }
+        },
         title = { Text("New post", style = AppTheme.typography.titleLarge) },
         actions = {
             // Empties the form for the next post. Ticked apps and their settings stay.

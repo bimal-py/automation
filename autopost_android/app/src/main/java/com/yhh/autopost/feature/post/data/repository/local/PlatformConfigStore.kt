@@ -142,6 +142,7 @@ class PlatformConfigStore @Inject constructor(
                 packages = p.packages,
                 shareComponents = p.shareComponents,
                 photoShareComponents = p.photoShareComponents ?: p.shareComponents,
+                multiShareComponents = p.multiShareComponents ?: p.photoShareComponents ?: p.shareComponents,
                 choose = p.choose.toSelectors(),
                 nextButton = (p.next ?: common.next).toSelectors(),
                 captionField = p.caption?.toSelectors() ?: defaultCaption,

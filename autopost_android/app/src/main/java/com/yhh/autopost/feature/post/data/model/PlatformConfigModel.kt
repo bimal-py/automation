@@ -32,6 +32,8 @@ data class PlatformModel(
     val shareComponents: List<String> = emptyList(),
     /** Share screens for photos or several items (e.g. Instagram's feed, not Reels). Left out = shareComponents. */
     val photoShareComponents: List<String>? = null,
+    /** Share screens for several items at once (e.g. Instagram's multi-photo post). Left out = photoShareComponents. */
+    val multiShareComponents: List<String>? = null,
     val choose: List<SelectorModel> = emptyList(),
     /** Leave out to use common.next. */
     val next: List<SelectorModel>? = null,

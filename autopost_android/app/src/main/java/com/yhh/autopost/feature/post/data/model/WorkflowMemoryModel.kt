@@ -43,7 +43,7 @@ fun List<LearnedStepModel>.pathKey(): List<Pair<String, String>> =
 data class LearnedWorkflowModel(
     /** tiktok, instagram, facebook. */
     val app: String,
-    /** "video" (one or more videos, or photos + videos) or "photos". */
+    /** "photo" (one), "photos" (several), "video" (one) or "mixed" (several with a video). */
     val kind: String,
     /** The app's version when it last worked, e.g. "48.2.4". */
     val appVersion: String = "",

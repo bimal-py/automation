@@ -21,6 +21,8 @@ data class PlatformSpec(
     val shareComponents: List<String> = emptyList(),
     /** Share screens for photos or several items (e.g. Instagram's feed instead of Reels). */
     val photoShareComponents: List<String> = shareComponents,
+    /** Share screens for several items at once. */
+    val multiShareComponents: List<String> = photoShareComponents,
     /** Options to pick if the app (or Android) asks where to share. */
     val choose: List<Selector> = emptyList(),
     val nextButton: List<Selector> = emptyList(),

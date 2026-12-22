@@ -20,6 +20,8 @@ import com.yhh.autopost.core.accessibility.data.repository.local.AccessibilityRe
 import com.yhh.autopost.core.accessibility.domain.repository.AccessibilityRepository
 import com.yhh.autopost.core.notification.data.repository.local.LocalNotificationsRepositoryImpl
 import com.yhh.autopost.core.notification.domain.repository.local.LocalNotificationsRepository
+import com.yhh.autopost.feature.settings.data.repository.local.AppSettingsStore
+import com.yhh.autopost.feature.settings.domain.repository.AppSettingsRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -41,5 +43,6 @@ abstract class RepositoryModule {
     @Binds abstract fun postSettings(impl: PostSettingsStore): PostSettingsRepository
     @Binds abstract fun history(impl: HistoryStore): HistoryRepository
     @Binds abstract fun postDraft(impl: PostDraftStore): PostDraftRepository
+    @Binds abstract fun appSettings(impl: AppSettingsStore): AppSettingsRepository
     @Binds abstract fun workflowMemory(impl: WorkflowMemoryStore): WorkflowMemoryRepository
 }

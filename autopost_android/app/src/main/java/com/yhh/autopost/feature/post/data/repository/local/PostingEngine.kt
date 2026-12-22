@@ -123,11 +123,31 @@ class PostingEngine(
 
         val items = media.map { SharedItem(it.uri, it.mime) }
         val type = shareType(items.map { it.mime })
-        val offered = packages.shareTargets(pkg, type, multiple = items.size > 1)
+        // Also ask with the general type ("image/*"): some share screens only list that
+        // (Instagram's several-items screen), and would be missed with "image/jpeg".
+        val general = items.map { if (it.mime.startsWith("video/")) "video/*" else "image/*" }.distinct()
+        val offered = (listOf(type) + general).distinct()
+            .flatMap { packages.shareTargets(pkg, it, multiple = items.size > 1) }
+            .distinct()
         // One video: the app's video screen (Instagram: Reels). Photos or several items: its post screen.
-        val preferred = if (items.size == 1 && videos == 1) spec.shareComponents else spec.photoShareComponents
-        val component = preferred.firstOrNull { it in offered }
+        val preferred = when {
+            items.size > 1 -> spec.multiShareComponents
+            videos == 1 -> spec.shareComponents
+            else -> spec.photoShareComponents
+        }
+        // Several items: Android may not list a screen that takes them (Instagram's multi-photo
+        // screen only shows up for the shell). Named in platforms.json and present: open it directly.
+        val unlisted = if (items.size > 1 && preferred.none { it in offered }) {
+            preferred.firstOrNull(packages::hasActivity)
+        } else {
+            null
+        }
+        val component = preferred.firstOrNull { it in offered } ?: unlisted
+        if (unlisted != null) report.log(StepLevel.INFO, "${unlisted.substringAfterLast('.')} is not listed by Android for this type; opening it directly")
         report.log(StepLevel.INFO, "share screen: ${component?.substringAfterLast('.') ?: "app default"}")
+        if (component == null) {
+            report.log(StepLevel.INFO, "$name offers: ${offered.joinToString { it.substringAfterLast('.') }.ifEmpty { "nothing for this type" }}")
+        }
 
         report.log(StepLevel.STEP, "opening $name with $chosen attached ($type)")
         report.status("$name · opening the app with $chosen")
@@ -136,7 +156,13 @@ class PostingEngine(
         driver.share(items, pkg, component)
         pause(2500, 4000)
 
-        val kind = if (videos == 0) "photos" else "video"
+        // Apps take a different path for each of these, so each is remembered on its own.
+        val kind = when {
+            items.size == 1 && videos == 0 -> "photo"
+            items.size == 1 -> "video"
+            videos == 0 -> "photos"
+            else -> "mixed"
+        }
         val appVersion = packages.versionName(pkg)
         recalled = memory.recall(spec.id, kind)
         recalled?.let {
