@@ -3,7 +3,8 @@
 #   ./release.sh 1.0.1
 # 1. tags v1.0.1 and pushes the tag (GitHub Actions builds, signs and publishes the APK),
 # 2. waits for that build,
-# 3. points the README's "Download APK" buttons at the new APK and pushes that.
+# 3. updates the APK name in the README's install help (adb install AutoPost-x.y.z.apk) and pushes that.
+# The README's "Download APK" buttons open releases/latest, so they never need changing.
 # Run it from this folder with everything committed and pushed to main
 # (any local branch is fine, as long as it is the same commit as GitHub's main).
 set -e
@@ -31,10 +32,10 @@ run=$(gh run list -R "$repo" --workflow android-release.yml --branch "$tag" --li
 echo "Building: https://github.com/$repo/actions/runs/$run"
 gh run watch "$run" -R "$repo" --exit-status > /dev/null || { echo "The build failed: see the link above. The README was not changed."; exit 1; }
 
-echo "Release published. Pointing the Download buttons at AutoPost-$version.apk..."
+echo "Release published. Updating the APK name in the README..."
 sed -i '' -E "s#releases/download/v[0-9][^/]*/AutoPost-[0-9][^\")]*\\.apk#releases/download/$tag/AutoPost-$version.apk#g" README.md
 sed -i '' -E "s#adb install AutoPost-[0-9][0-9.]*[0-9]\\.apk#adb install AutoPost-$version.apk#g" README.md
-git commit -q -am "README: Download APK → $tag"
+git commit -q -am "README: install help for $tag"
 git push -q origin HEAD:main
 branch=$(git branch --show-current)
 [ -z "$branch" ] || [ "$branch" = "main" ] || git push -q origin "HEAD:$branch"
