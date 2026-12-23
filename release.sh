@@ -33,6 +33,7 @@ gh run watch "$run" -R "$repo" --exit-status > /dev/null || { echo "The build fa
 
 echo "Release published. Pointing the Download buttons at AutoPost-$version.apk..."
 sed -i '' -E "s#releases/download/v[0-9][^/]*/AutoPost-[0-9][^\")]*\\.apk#releases/download/$tag/AutoPost-$version.apk#g" README.md
+sed -i '' -E "s#adb install AutoPost-[0-9][0-9.]*[0-9]\\.apk#adb install AutoPost-$version.apk#g" README.md
 git commit -q -am "README: Download APK → $tag"
 git push -q origin HEAD:main
 branch=$(git branch --show-current)

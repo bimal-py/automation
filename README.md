@@ -13,6 +13,13 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Android may say "App blocked to protect your device" when you install AutoPost.** Google Play Protect blocks every app that uses Accessibility when it is installed from a browser or file manager, and AutoPost needs Accessibility to tap the post buttons for you. To install it anyway, pick one:
+> 1. **Play Store** → your profile picture → **Play Protect** → ⚙ settings → turn off **Scan apps with Play Protect**, install AutoPost, then **turn scanning back on**.
+> 2. Or install it from a computer with USB debugging on: `adb install AutoPost-1.0.0.apk`
+>
+> More in [Download and install](#download-and-install).
+
 ---
 
 <div align="center">
@@ -62,11 +69,15 @@ Apps change their screens often. Each app's steps live in one editable file, [`p
 
 <a href="https://github.com/bimal-py/automation/releases/download/v1.0.0/AutoPost-1.0.0.apk"><img src="docs/media/download-apk.svg" width="260" alt="Download the AutoPost APK for Android"></a>
 
+> [!IMPORTANT]
+> **If your phone says "App blocked to protect your device":** this is Google Play Protect, not a problem with AutoPost. Since 2024 Google blocks any app that uses **Accessibility** when it is installed from a browser, a messaging app or a file manager, no matter who made it, because scam apps misuse Accessibility. AutoPost needs Accessibility to tap and type in the other apps, so it is blocked too. To install it anyway, pick **one** of these:
+>
+> 1. **Turn off Play Protect scanning while you install:** open the **Play Store** → tap your profile picture → **Play Protect** → ⚙ (settings, top right) → turn off **Scan apps with Play Protect**. Install AutoPost, then go back and **turn scanning on again**.
+> 2. **Install from a computer:** turn on USB debugging on the phone, connect it, and run `adb install AutoPost-1.0.0.apk`. Google does not treat this as a risky download, so nothing is blocked.
+
 1. On your phone, tap **[Download APK](https://github.com/bimal-py/automation/releases/download/v1.0.0/AutoPost-1.0.0.apk)** (the newest version). Then open the downloaded file and allow "Install unknown apps" for your browser or file manager when asked. Older versions and release notes are on the [**Releases**](https://github.com/bimal-py/automation/releases) page.
 2. **Android 13 and newer:** apps installed from outside the Play Store can't turn on accessibility until you allow it. Open **Settings → Apps → AutoPost → ⋮ (top right) → Allow restricted settings**.
-3. **"App blocked to protect your device"?** That is Google Play Protect: it blocks apps that use Accessibility when they are installed from a browser or file manager, whoever made them. To install AutoPost anyway, pick one:
-   - Open the **Play Store** → your profile picture → **Play Protect** → ⚙ settings → turn off **Scan apps with Play Protect**, install AutoPost, then turn it back on.
-   - Or install it from a computer with USB debugging on: `adb install AutoPost-1.0.0.apk`.
+3. **Blocked by Play Protect?** Follow one of the two ways in the box above.
 4. Open AutoPost and follow the **Setup** screen. It asks for:
    - **Accessibility** (to tap and type in the other apps, only while a run you started is going on),
    - **Photos and videos** (to show your gallery),
