@@ -63,6 +63,9 @@ jobs:
           ./gradlew --no-configuration-cache assembleRelease
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/AutoPost-$AUTOPOST_VERSION_NAME.apk"
+          # Same APK under a fixed name, so the README's button can always link to
+          # releases/latest/download/AutoPost.apk.
+          cp app/build/outputs/apk/release/app-release.apk dist/AutoPost.apk
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@v4

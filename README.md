@@ -4,7 +4,9 @@
 
 **A free, open-source social media auto poster for Android.** Pick a photo or video, write one caption, and AutoPost posts it to **TikTok, Instagram, Facebook, YouTube Shorts, Pinterest and LinkedIn** through the apps already on your phone. No API keys, no developer accounts, and no passwords are handed to a third-party service.
 
-[![Download APK](https://img.shields.io/github/v/release/bimal-py/automation?label=Download%20APK&logo=android&color=7a1f3d)](https://github.com/bimal-py/automation/releases/latest)
+<a href="https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk"><img src="docs/media/download-apk.svg" width="300" alt="Download the AutoPost APK for Android"></a>
+
+[![Latest release](https://img.shields.io/github/v/release/bimal-py/automation?label=Latest%20release&logo=android&color=7a1f3d)](https://github.com/bimal-py/automation/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Android 11+](https://img.shields.io/badge/Android-11%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
@@ -58,7 +60,9 @@ Apps change their screens often. Each app's steps live in one editable file, [`p
 
 ## Download and install
 
-1. Download the latest **`AutoPost-x.y.z.apk`** from [**Releases**](https://github.com/bimal-py/automation/releases/latest) and open it on your phone (allow "Install unknown apps" for your browser or file manager when asked).
+<a href="https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk"><img src="docs/media/download-apk.svg" width="260" alt="Download the AutoPost APK for Android"></a>
+
+1. On your phone, tap **[Download APK](https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk)**. It always gets the newest version. Then open the downloaded file and allow "Install unknown apps" for your browser or file manager when asked. Older versions and release notes are on the [**Releases**](https://github.com/bimal-py/automation/releases) page.
 2. **Android 13 and newer:** apps installed from outside the Play Store can't turn on accessibility until you allow it. Open **Settings → Apps → AutoPost → ⋮ (top right) → Allow restricted settings**.
 3. Open AutoPost and follow the **Setup** screen. It asks for:
    - **Accessibility** (to tap and type in the other apps, only while a run you started is going on),
