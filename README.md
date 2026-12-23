@@ -4,7 +4,7 @@
 
 **A free, open-source social media auto poster for Android.** Pick a photo or video, write one caption, and AutoPost posts it to **TikTok, Instagram, Facebook, YouTube Shorts, Pinterest and LinkedIn** through the apps already on your phone. No API keys, no developer accounts, and no passwords are handed to a third-party service.
 
-<a href="https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk"><img src="docs/media/download-apk.svg" width="300" alt="Download the AutoPost APK for Android"></a>
+<a href="https://github.com/bimal-py/automation/releases/download/v1.0.0/AutoPost-1.0.0.apk"><img src="docs/media/download-apk.svg" width="300" alt="Download the AutoPost APK for Android"></a>
 
 [![Latest release](https://img.shields.io/github/v/release/bimal-py/automation?label=Latest%20release&logo=android&color=7a1f3d)](https://github.com/bimal-py/automation/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -60,11 +60,14 @@ Apps change their screens often. Each app's steps live in one editable file, [`p
 
 ## Download and install
 
-<a href="https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk"><img src="docs/media/download-apk.svg" width="260" alt="Download the AutoPost APK for Android"></a>
+<a href="https://github.com/bimal-py/automation/releases/download/v1.0.0/AutoPost-1.0.0.apk"><img src="docs/media/download-apk.svg" width="260" alt="Download the AutoPost APK for Android"></a>
 
-1. On your phone, tap **[Download APK](https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk)**. It always gets the newest version. Then open the downloaded file and allow "Install unknown apps" for your browser or file manager when asked. Older versions and release notes are on the [**Releases**](https://github.com/bimal-py/automation/releases) page.
+1. On your phone, tap **[Download APK](https://github.com/bimal-py/automation/releases/download/v1.0.0/AutoPost-1.0.0.apk)** (the newest version). Then open the downloaded file and allow "Install unknown apps" for your browser or file manager when asked. Older versions and release notes are on the [**Releases**](https://github.com/bimal-py/automation/releases) page.
 2. **Android 13 and newer:** apps installed from outside the Play Store can't turn on accessibility until you allow it. Open **Settings → Apps → AutoPost → ⋮ (top right) → Allow restricted settings**.
-3. Open AutoPost and follow the **Setup** screen. It asks for:
+3. **"App blocked to protect your device"?** That is Google Play Protect: it blocks apps that use Accessibility when they are installed from a browser or file manager, whoever made them. To install AutoPost anyway, pick one:
+   - Open the **Play Store** → your profile picture → **Play Protect** → ⚙ settings → turn off **Scan apps with Play Protect**, install AutoPost, then turn it back on.
+   - Or install it from a computer with USB debugging on: `adb install AutoPost-1.0.0.apk`.
+4. Open AutoPost and follow the **Setup** screen. It asks for:
    - **Accessibility** (to tap and type in the other apps, only while a run you started is going on),
    - **Photos and videos** (to show your gallery),
    - **Notifications** (to show progress).
@@ -144,13 +147,13 @@ storeFile=./upload-keystore.jks
 | `ANDROID_KEY_ALIAS` | `upload` |
 | `ANDROID_KEY_PASSWORD` | the key password |
 
-Then tag a version and push it:
+Then release with one command from the repository folder:
 
 ```sh
-git tag v1.0.0 && git push origin v1.0.0
+./release.sh 1.0.1
 ```
 
-The [Android release](.github/workflows/android-release.yml) workflow runs the tests, builds the signed APK and publishes a GitHub Release with the APK and its SHA-256 checksum.
+It tags the version, waits while the [Android release](.github/workflows/android-release.yml) workflow runs the tests, builds the signed APK and publishes the GitHub Release (APK plus SHA-256 checksum), and then points the README's **Download APK** buttons at the new APK.
 
 </details>
 
