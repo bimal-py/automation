@@ -248,7 +248,9 @@ private fun AppsReadyNote() {
         "Set up each app before posting with it: open it, log in to the account you want to post from, " +
             "and allow it to use your photos and videos (posting once by hand is an easy check). " +
             "AutoPost never logs in for you: if an app shows a log-in screen, it stops and nothing is posted. " +
-            "If an app asks for a permission during a post, AutoPost asks you to answer it on the phone.",
+            "If an app asks for a permission during a post, AutoPost asks you to answer it on the phone. " +
+            "Xiaomi, Redmi and POCO phones: turn off \"Close app\" (long-press Back) under Additional settings → " +
+            "Gesture shortcuts, or a busy phone may close the app in the middle of a post.",
         style = AppTheme.typography.bodySmall,
         color = AppTheme.colors.onSurfaceVariant,
         modifier = Modifier.padding(bottom = AppSpacing.sm),

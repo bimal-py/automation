@@ -224,7 +224,8 @@ class PostingEngine(
         // How long the same buttons have been showing with nothing to tap (for "show me once").
         var stuckKey: String? = null
         var stuckSince = 0L
-        val openedAt = SystemClock.elapsedRealtime()
+        var openedAt = SystemClock.elapsedRealtime()
+        var reshared = false
         val home = packages.homePackage()
         // Pinterest: nothing to type, the caption went with the share.
         var typed = spec.captionInShare
@@ -255,7 +256,16 @@ class PostingEngine(
             val current = driver.currentPackage()
             seenApp = seenApp || current == pkg
             if (home != null && current == home && (seenApp || SystemClock.elapsedRealtime() - openedAt > 10_000)) {
-                return fail(spec, "the app closed and the phone is on the home screen (it was closed on the phone, e.g. MIUI's close-app shortcut, or it could not read the photos / video)")
+                // The app never came up (TikTok sometimes drops a share right after the last run): once more.
+                if (!seenApp && !reshared) {
+                    reshared = true
+                    report.log(StepLevel.WARN, "$name did not open, sharing once more")
+                    driver.share(items, pkg, component, caption = text.takeIf { textInShare }, fresh = spec.shareFresh)
+                    openedAt = SystemClock.elapsedRealtime()
+                    pause(2000, 3000)
+                    continue
+                }
+                return fail(spec, "the app closed and the phone is on the home screen. On Xiaomi / Redmi / POCO phones this is usually the \"Close app\" long-press Back shortcut: turn it off under Additional settings → Gesture shortcuts. Otherwise the app could not read the photos / video, or it was closed on the phone")
             }
             val onScreen = driver.nodes()
             val buttonsNow = driver.screenButtons(limit = 40, onScreen = onScreen)
@@ -287,7 +297,15 @@ class PostingEngine(
             // The post screen is reached: set the app's chosen settings once, then look again.
             if (postButton != null && !settingsDone) {
                 settingsDone = true
-                val problem = settings.apply(spec, job.options[spec.id].orEmpty())
+                // The keyboard or an expanded caption box can still cover the settings rows
+                // (TikTok right after typing): close it first, and look once more after a moment.
+                driver.hideKeyboard()
+                var problem = settings.apply(spec, job.options[spec.id].orEmpty())
+                if (problem != null) {
+                    delay(1500)
+                    driver.hideKeyboard()
+                    problem = settings.apply(spec, job.options[spec.id].orEmpty())
+                }
                 if (problem != null) return fail(spec, problem)
                 // A board name (text setting) is not set on a screen, so it is not a "settings" step.
                 val tapped = spec.options.filter { it.type != OptionType.TEXT }.map { it.id }
@@ -1448,6 +1466,9 @@ class PostingEngine(
         learn: (String, String) -> Unit,
     ): HiddenStep? {
         val words = readScreenWords()
+        // The screen may only have been loading (Facebook's composer is empty for a moment):
+        // if it shows its elements now, go back to reading it the normal way.
+        if (!hidesElements(driver.nodes(), pkg)) return HiddenStep.Acted(typed)
         val post = if (typed) wordFor(spec.postButton, words) else null
         val box = if (!typed) wordFor(spec.captionField, words) else null
         val next = if (post == null && box == null) wordFor(spec.nextButton, words) else null
@@ -1485,7 +1506,11 @@ class PostingEngine(
                 // Hidden boxes (YouTube's Short title) are one line: a line break there is
                 // dropped and glues words together ("ignore#test"), so breaks become spaces.
                 val line = text.replace(LINE_BREAKS, " ").trim()
-                if (!driver.typeWithKeyboard(line)) return HiddenStep.Done(fail(spec, "caption did not appear in '${box.text.trim()}' (typed through the keyboard; this screen hides its text boxes)"))
+                if (!driver.typeWithKeyboard(line)) {
+                    // It finished loading under the tap: type into the real box instead.
+                    if (!hidesElements(driver.nodes(), pkg)) return HiddenStep.Acted(typed = false)
+                    return HiddenStep.Done(fail(spec, "caption did not appear in '${box.text.trim()}' (typed through the keyboard; this screen hides its text boxes)"))
+                }
                 report.log(StepLevel.OK, "caption typed into '${box.text.trim()}' (through the keyboard: $name hides its text boxes)")
                 driver.hideKeyboard()
                 pause()
