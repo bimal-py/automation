@@ -17,3 +17,9 @@ local.properties
 
 # Personal meme images, kept out of git
 /memes/
+
+# Release signing: the upload keystore and its passwords stay on this Mac
+key.properties
+keystore.properties
+*.jks
+*.keystore
