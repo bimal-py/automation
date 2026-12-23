@@ -176,6 +176,15 @@ private fun OptionRow(option: PlatformOptionEntity, value: String?, onChange: (S
                     FilterChip(selected = value == c.value, onClick = { onChange(c.value) }, label = { Text(c.label) })
                 }
             }
+            // Empty = Default (nothing set).
+            OptionType.TEXT -> OutlinedTextField(
+                value = value.orEmpty(),
+                onValueChange = { onChange(it.ifBlank { null }) },
+                placeholder = { Text("Default") },
+                singleLine = true,
+                shape = AppTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

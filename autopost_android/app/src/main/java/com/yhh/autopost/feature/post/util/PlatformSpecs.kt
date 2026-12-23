@@ -39,10 +39,14 @@ data class PlatformSpec(
     val dryRunBack: Int = 0,
     /** No caption box: the caption goes along with the share (Pinterest). */
     val captionInShare: Boolean = false,
+    /** Share as a fresh start (closes what the app had open first). */
+    val shareFresh: Boolean = false,
     /** Shown by the app once it took the post (Pinterest: "Saved to <board>"). */
     val posted: List<Selector> = emptyList(),
     /** Pinterest: the caption is added by editing the saved Pin. */
     val captionAfter: CaptionAfterSpec? = null,
+    /** Pinterest: the board named in Customize (created private if missing). */
+    val board: BoardPickSpec? = null,
     /** Every typing box (the last-resort caption box). */
     val textBox: List<Selector> = emptyList(),
     /** Settings the user can choose in the app's "Customize" popup. */
@@ -65,9 +69,22 @@ data class OptionSpec(
     val close: List<Selector>,
 )
 
+/** See BoardPickModel: find the row named [option]'s value, or create it (private). */
+data class BoardPickSpec(
+    val option: String,
+    val row: List<Selector>,
+    val create: List<Selector>,
+    val nameBox: List<Selector>,
+    val privateSwitch: List<Selector>,
+    val createButton: List<Selector>,
+)
+
 /** Taps [open] one by one, types into [box], taps [save]. */
 data class CaptionAfterSpec(
+    val home: List<Selector>,
+    val reach: List<List<Selector>>,
     val open: List<List<Selector>>,
+    val boardCheck: List<Selector>,
     val box: List<Selector>,
     val save: List<Selector>,
     val maxLength: Int,

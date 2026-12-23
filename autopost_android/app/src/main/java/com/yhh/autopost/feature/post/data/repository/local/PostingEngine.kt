@@ -5,6 +5,7 @@ import android.os.SystemClock
 import com.yhh.autopost.core.vision.ScreenTextReader
 import com.yhh.autopost.core.vision.ScreenWords
 import com.yhh.autopost.core.util.PackageHelper
+import com.yhh.autopost.feature.post.domain.entity.OptionType
 import com.yhh.autopost.feature.post.domain.entity.PostJobEntity
 import com.yhh.autopost.feature.post.domain.entity.PostResultEntity
 import com.yhh.autopost.feature.post.domain.entity.PostStatus
@@ -185,7 +186,7 @@ class PostingEngine(
         pause()
         if (spec.openFirst) openFirst(name, pkg)
         val textInShare = spec.captionInShare && spec.captionAfter == null
-        driver.share(items, pkg, component, caption = text.takeIf { textInShare })
+        driver.share(items, pkg, component, caption = text.takeIf { textInShare }, fresh = spec.shareFresh)
         when {
             spec.captionAfter != null -> report.log(StepLevel.INFO, "$name has no caption box before saving: the caption is added to the saved post afterwards")
             textInShare -> report.log(StepLevel.INFO, "$name has no caption box on this route: the caption was sent with the share")
@@ -280,7 +281,9 @@ class PostingEngine(
                 settingsDone = true
                 val problem = settings.apply(spec, job.options[spec.id].orEmpty())
                 if (problem != null) return fail(spec, problem)
-                if (job.options[spec.id].orEmpty().isNotEmpty()) learn("settings", "settings")
+                // A board name (text setting) is not set on a screen, so it is not a "settings" step.
+                val tapped = spec.options.filter { it.type != OptionType.TEXT }.map { it.id }
+                if (job.options[spec.id].orEmpty().keys.any { it in tapped }) learn("settings", "settings")
                 continue
             }
 
@@ -291,7 +294,17 @@ class PostingEngine(
                     continue
                 }
                 driver.hideKeyboard()
-                val button = driver.find(spec.postButton) ?: aliasPost(driver.nodes()) ?: postButton
+                // Pinterest: the board named in Customize (or a new private one) instead of the top board.
+                val boardName = spec.board?.let { job.options[spec.id]?.get(it.option) }?.trim()?.takeIf { it.isNotEmpty() }
+                val button = if (boardName != null) {
+                    when (val board = chooseBoard(spec, name, boardName)) {
+                        is BoardChoice.Found -> board.button
+                        is BoardChoice.Problem -> return fail(spec, board.why)
+                    }
+                } else {
+                    driver.find(spec.postButton) ?: aliasPost(driver.nodes()) ?: postButton
+                }
+                savedBoard = if (spec.board != null) boardName ?: button.label else ""
                 val (shot, dump) = recorder.saveDebug(driver, "${spec.id.key}_ready")
                 val captionNote = when {
                     spec.captionAfter != null -> "caption comes after saving"
@@ -299,7 +312,8 @@ class PostingEngine(
                     else -> "caption typed"
                 }
                 report.log(StepLevel.OK, "ready to post: $captionNote, '${button.label}' button found")
-                learn("post", button.label)
+                // The board changes from post to post; the step is the same ("board").
+                learn("post", if (spec.board != null) "board" else button.label)
                 if (!job.live) return stopDryRun(spec, job, pkg, kind, appVersion, button.label, shot, dump)
                 report.log(StepLevel.STEP, "tapping '${button.label}' (LIVE)")
                 driver.click(button)
@@ -788,8 +802,69 @@ class PostingEngine(
         return fail(spec, "$name did not finish the post within ${job.postWaitSeconds}s after tapping Post (still on its post screen)")
     }
 
+    private sealed interface BoardChoice {
+        /** Tapping it saves the post: the board's row, or "Create" for a new board. */
+        data class Found(val button: UiNode) : BoardChoice
+        data class Problem(val why: String) : BoardChoice
+    }
+
+    /**
+     * Pinterest: the board called [boardName] in the "Save to board" list (scrolling
+     * down to it), or, when there is none, a new PRIVATE board of that name: the
+     * form is filled and its Create button returned (Create also saves the Pin).
+     * Never creates a public board: if the private switch can't be set, it stops.
+     */
+    private suspend fun chooseBoard(spec: PlatformSpec, name: String, boardName: String): BoardChoice {
+        val pick = spec.board ?: return BoardChoice.Problem("no board settings for $name")
+        fun named(n: UiNode) = n.text.trim().equals(boardName, ignoreCase = true) || n.desc.trim().equals(boardName, ignoreCase = true)
+        fun rowNamed(nodes: List<UiNode>): UiNode? {
+            val rows = nodes.filter { n -> n.isVisible && pick.row.any { it.matches(n) } }
+            return rows.firstOrNull { row ->
+                named(row) || nodes.any { it.isVisible && named(it) && row.bounds.contains(it.bounds) }
+            }
+        }
+        report.status("$name · board '$boardName'")
+        repeat(BOARD_MAX_SCROLLS + 1) { attempt ->
+            val nodes = driver.nodes()
+            rowNamed(nodes)?.let {
+                report.log(StepLevel.INFO, "board '$boardName' found in the list")
+                return BoardChoice.Found(it)
+            }
+            if (attempt == BOARD_MAX_SCROLLS || !driver.scrollForward(nodes)) return@repeat
+            pause(500, 900)
+        }
+
+        // Not there: make it, as a private board.
+        report.log(StepLevel.STEP, "no board called '$boardName': creating it as a private board")
+        val create = waitFind(pick.create, CAPTION_AFTER_WAIT_MS)
+            ?: return BoardChoice.Problem("no board called '$boardName', and $name's 'Create board' was not found")
+        driver.click(create)
+        pause()
+        val box = waitFind(pick.nameBox, CAPTION_AFTER_WAIT_MS)
+            ?: return BoardChoice.Problem("$name's new-board form did not open (no name box)")
+        if (!driver.typeInto(box, boardName)) return BoardChoice.Problem("the board name did not appear in $name's name box")
+        driver.hideKeyboard()
+        val switch = waitFind(pick.privateSwitch, CAPTION_AFTER_WAIT_MS)
+            ?: return BoardChoice.Problem("$name's 'private board' switch was not found, so the board was not created (it would be public)")
+        if (switch.checkedState != true) {
+            driver.click(switch)
+            pause()
+            val now = driver.find(pick.privateSwitch)
+            if (now?.checkedState != true) {
+                return BoardChoice.Problem("$name's 'private board' switch did not turn on, so the board was not created (it would be public)")
+            }
+        }
+        report.log(StepLevel.INFO, "new board form: name '$boardName', private on")
+        val createButton = waitFind(pick.createButton, CAPTION_AFTER_WAIT_MS)
+            ?: return BoardChoice.Problem("$name's Create button for the new board was not found")
+        return BoardChoice.Found(createButton)
+    }
+
     /** The caption of the post being made (for [addCaptionAfter]). */
     private var captionText = ""
+
+    /** The board the post was saved to (Pinterest), to check the post edited is the new one. */
+    private var savedBoard = ""
 
     /**
      * Pinterest: the share route has no caption box, so the caption is added by
@@ -800,15 +875,51 @@ class PostingEngine(
         val steps = spec.captionAfter ?: return null
         if (captionText.isBlank()) return null
         report.status("$name · adding the caption")
-        for ((i, step) in steps.open.withIndex()) {
+        suspend fun tapStep(label: String, step: List<Selector>): String? {
             if (driver.currentPackage() != pkg) return "$name was closed"
-            val node = waitFind(step, CAPTION_AFTER_WAIT_MS) ?: return "step ${i + 1} (${step.firstOrNull()?.describe()}) was not on screen"
-            report.log(StepLevel.STEP, "caption: tap '${node.label.ifBlank { step.first().describe() }}'")
+            val node = waitFind(step, CAPTION_AFTER_WAIT_MS) ?: return "$label (${step.firstOrNull()?.describe()}) was not on screen"
+            report.log(StepLevel.STEP, "caption: tap '${node.label.ifBlank { step.first().describe() }.take(40)}'")
             driver.click(node)
             pause()
             driver.waitForIdle()
+            return null
+        }
+
+        // 1) Back to the app's main screens, wherever it was left (reopen it if Back closed it).
+        if (steps.home.isNotEmpty()) {
+            var home = false
+            for (attempt in 0 until CAPTION_AFTER_BACKS) {
+                if (driver.currentPackage() != pkg) {
+                    driver.openApp(pkg)
+                    pause(1500, 2500)
+                }
+                if (driver.find(steps.home) != null) {
+                    home = true
+                    break
+                }
+                driver.back()
+                pause()
+            }
+            if (!home) return "$name's main screen (${steps.home.first().describe()}) did not come back"
+        }
+        // 2) Where the new post is listed, e.g. Saved → Pins (newest first).
+        steps.reach.forEachIndexed { i, step -> tapStep("step ${i + 1} to the new post", step)?.let { return it } }
+        // 3) Open it, check it is in the board just used, then open its edit screen.
+        steps.open.forEachIndexed { i, step ->
+            tapStep("step ${i + 1} to its edit screen", step)?.let { return it }
+            if (i == 0 && steps.boardCheck.isNotEmpty() && savedBoard.isNotBlank()) {
+                val shown = waitFind(steps.boardCheck, CAPTION_AFTER_WAIT_MS)?.let { it.text.ifBlank { it.desc }.trim() }
+                if (!shown.equals(savedBoard, ignoreCase = true)) {
+                    driver.back()
+                    return "the newest post is in '${shown ?: "?"}', not '$savedBoard', so it was not touched"
+                }
+            }
         }
         val box = waitFind(steps.box, CAPTION_AFTER_WAIT_MS) ?: return "the caption box was not found"
+        if (box.typedText.isNotBlank()) {
+            driver.back()
+            return "that post already has a description, so it is not the new one; nothing was changed"
+        }
         var caption = captionText
         if (steps.maxLength > 0 && caption.length > steps.maxLength) {
             caption = caption.take(steps.maxLength)
@@ -1518,6 +1629,10 @@ class PostingEngine(
 
         /** After this long on one screen the loader offers "Don't wait: ask me now". */
         const val OFFER_SKIP_AFTER_MS = 3_000L
+        /** How far down the board list is searched for a board by name. */
+        const val BOARD_MAX_SCROLLS = 8
+        /** Back presses to get from wherever the app was left to its main screens. */
+        const val CAPTION_AFTER_BACKS = 6
         /** How long each "caption after saving" step may take to show. */
         const val CAPTION_AFTER_WAIT_MS = 8_000L
         /** How often a screen that hides its elements is read from a screenshot. */

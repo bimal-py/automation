@@ -19,6 +19,7 @@ import com.yhh.autopost.feature.post.domain.entity.PlatformOptionEntity
 import com.yhh.autopost.feature.post.domain.repository.PlatformConfigRepository
 import com.yhh.autopost.feature.post.util.ChoiceSpec
 import com.yhh.autopost.feature.post.util.OptionSpec
+import com.yhh.autopost.feature.post.util.BoardPickSpec
 import com.yhh.autopost.feature.post.util.CaptionAfterSpec
 import com.yhh.autopost.feature.post.util.PlatformSpec
 import com.yhh.autopost.feature.post.util.PlatformSpecs
@@ -154,10 +155,27 @@ class PlatformConfigStore @Inject constructor(
                 dryRunCleanup = p.dryRunCleanup.toSelectors(),
                 dryRunBack = p.dryRunBack.coerceIn(0, 3),
                 captionInShare = p.captionInShare,
+                shareFresh = p.shareFresh,
                 posted = p.posted.toSelectors(),
+                board = p.board?.let { b ->
+                    require(p.options.any { it.id == b.option && it.type.equals("text", ignoreCase = true) }) {
+                        "${p.id}: board.option '${b.option}' must be a text option of this app"
+                    }
+                    BoardPickSpec(
+                        option = b.option,
+                        row = b.row.toSelectors(),
+                        create = b.create.toSelectors(),
+                        nameBox = b.nameBox.toSelectors(),
+                        privateSwitch = b.privateSwitch.toSelectors(),
+                        createButton = b.createButton.toSelectors(),
+                    )
+                },
                 captionAfter = p.captionAfter?.let { c ->
                     CaptionAfterSpec(
+                        home = c.home.toSelectors(),
+                        reach = c.reach.map { it.toSelectors() },
                         open = c.open.map { it.toSelectors() },
+                        boardCheck = c.boardCheck.toSelectors(),
                         box = c.box.toSelectors(),
                         save = c.save.toSelectors(),
                         maxLength = c.maxLength.coerceAtLeast(0),
@@ -181,7 +199,8 @@ class PlatformConfigStore @Inject constructor(
     private fun OptionModel.type(): OptionType = when (type.lowercase()) {
         "switch" -> OptionType.SWITCH
         "choice" -> OptionType.CHOICE
-        else -> throw IllegalArgumentException("option '$id': type must be 'switch' or 'choice', not '$type'")
+        "text" -> OptionType.TEXT
+        else -> throw IllegalArgumentException("option '$id': type must be 'switch', 'choice' or 'text', not '$type'")
     }
 
     private fun OptionModel.toSpec(): OptionSpec {

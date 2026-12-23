@@ -64,6 +64,7 @@ data class PlatformOptionEntity(
     fun valueLabel(value: String): String = when (type) {
         OptionType.SWITCH -> if (value == ON) "On" else "Off"
         OptionType.CHOICE -> choices.firstOrNull { it.value == value }?.label ?: value
+        OptionType.TEXT -> value
     }
 
     companion object {
@@ -72,6 +73,7 @@ data class PlatformOptionEntity(
     }
 }
 
-enum class OptionType { SWITCH, CHOICE }
+/** TEXT: typed by you in Customize (e.g. a Pinterest board name); used by the run itself, not tapped. */
+enum class OptionType { SWITCH, CHOICE, TEXT }
 
 data class OptionChoiceEntity(val value: String, val label: String)

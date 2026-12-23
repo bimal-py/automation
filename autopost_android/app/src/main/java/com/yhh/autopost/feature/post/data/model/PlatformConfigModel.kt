@@ -56,10 +56,17 @@ data class PlatformModel(
      * caption is sent with the shared photo instead, and the run goes straight to "post".
      */
     val captionInShare: Boolean = false,
+    /**
+     * Share as a fresh start: closes what the app had open first. Pinterest needs it:
+     * if it was left open, Android only brings that screen back, not "Save to board".
+     */
+    val shareFresh: Boolean = false,
     /** What the app shows once it took the post ("Saved to <board>"): the run counts as posted. */
     val posted: List<SelectorModel> = emptyList(),
     /** Apps without a caption box before posting (Pinterest): add the caption by editing the saved post. */
     val captionAfter: CaptionAfterModel? = null,
+    /** Pinterest: save to the board named in a text setting, or create it (private). */
+    val board: BoardPickModel? = null,
     /** Leave out to use common.dismiss. */
     val dismiss: List<SelectorModel>? = null,
     val options: List<OptionModel> = emptyList(),
@@ -68,13 +75,37 @@ data class PlatformModel(
 )
 
 /**
- * Adds the caption after the post is saved: tap [open] in order (one tap per
- * list), type into [box], then tap [save]. If a step is missing, the post stays
- * up without its caption and the run says so.
+ * Picks where the post goes by name (a Pinterest board), from the text setting
+ * [option]. A row whose name matches is tapped; when none does, [create] opens
+ * the new-board form: the name goes into [nameBox], [privateSwitch] is turned
+ * on, and [createButton] (which also saves the post) is the post button.
+ * Empty setting: the app's own post button (the top board) as before.
+ */
+@Serializable
+data class BoardPickModel(
+    val option: String,
+    /** One row of the list; its name is its text / description or a text inside it. */
+    val row: List<SelectorModel>,
+    val create: List<SelectorModel> = emptyList(),
+    val nameBox: List<SelectorModel> = emptyList(),
+    val privateSwitch: List<SelectorModel> = emptyList(),
+    val createButton: List<SelectorModel> = emptyList(),
+)
+
+/**
+ * Adds the caption after the post is saved. The app may be left on any screen,
+ * so: press Back until [home] shows (reopening the app if needed), tap [reach]
+ * in order, then [open] in order (one tap per list), type into [box] (it must
+ * be empty: else it is not the new post), then tap [save]. [boardCheck], when
+ * set, must show the board just used after the first [open] tap. If anything
+ * is missing, the post stays up without its caption and the run says so.
  */
 @Serializable
 data class CaptionAfterModel(
+    val home: List<SelectorModel> = emptyList(),
+    val reach: List<List<SelectorModel>> = emptyList(),
     val open: List<List<SelectorModel>> = emptyList(),
+    val boardCheck: List<SelectorModel> = emptyList(),
     val box: List<SelectorModel> = emptyList(),
     val save: List<SelectorModel> = emptyList(),
     /** The box's character limit; longer captions are cut. 0 = no limit. */

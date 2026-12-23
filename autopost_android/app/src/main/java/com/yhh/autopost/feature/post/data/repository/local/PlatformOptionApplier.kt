@@ -32,7 +32,8 @@ class PlatformOptionApplier(
 ) {
     /** Null when every chosen setting is in place, else why not. */
     suspend fun apply(spec: PlatformSpec, values: Map<String, String>): String? {
-        val chosen = spec.options.mapNotNull { option -> values[option.id]?.let { option to it } }
+        // Text settings (a Pinterest board name) are used by the run itself, not set on a screen.
+        val chosen = spec.options.filter { it.type != OptionType.TEXT }.mapNotNull { option -> values[option.id]?.let { option to it } }
         if (chosen.isEmpty()) return null
         report.log(
             StepLevel.STEP,
@@ -53,6 +54,7 @@ class PlatformOptionApplier(
             val problem = when (option.type) {
                 OptionType.SWITCH -> setSwitch(option, value == PlatformOptionEntity.ON, if (sameSheet) openSheet else null) { opened = true }
                 OptionType.CHOICE -> pickChoice(option, value) { opened = true }
+                OptionType.TEXT -> null
             }
             when {
                 option.type == OptionType.CHOICE && opened -> closeSheet(option)
@@ -168,6 +170,7 @@ class PlatformOptionApplier(
         return when (option.type) {
             OptionType.SWITCH -> driver.find(option.target, screen) != null
             OptionType.CHOICE -> option.choices.count { driver.find(it.select, screen) != null } >= 2
+            OptionType.TEXT -> true
         }
     }
 
@@ -180,6 +183,7 @@ class PlatformOptionApplier(
     private fun valueLabel(option: OptionSpec, value: String): String = when (option.type) {
         OptionType.SWITCH -> onOff(value == PlatformOptionEntity.ON)
         OptionType.CHOICE -> option.choices.firstOrNull { it.value == value }?.label ?: value
+        OptionType.TEXT -> value
     }
 
     private fun onOff(on: Boolean) = if (on) "on" else "off"

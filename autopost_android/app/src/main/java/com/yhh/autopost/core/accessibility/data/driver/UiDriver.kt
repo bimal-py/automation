@@ -382,7 +382,13 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
      * [component] ("pkg/full.ActivityName") picks an exact screen, such as
      * Instagram Reels, so the app does not ask "Feed or Reels?".
      */
-    suspend fun share(items: List<SharedItem>, packageName: String, component: String?, caption: String? = null) =
+    suspend fun share(
+        items: List<SharedItem>,
+        packageName: String,
+        component: String?,
+        caption: String? = null,
+        fresh: Boolean = false,
+    ) =
         withContext(Dispatchers.Main) {
             val uris = items.map { Uri.parse(it.uri) }
             val single = uris.size == 1
@@ -400,6 +406,8 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
                     uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
                 }
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                // The app's open screens are closed, so its share screen opens (not the old one).
+                if (fresh) addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 val target = component?.let(ComponentName::unflattenFromString)
                 if (target != null) setComponent(target) else setPackage(packageName)
             }
