@@ -2,5 +2,5 @@
 <resources>
     <string name="app_name">AutoPost</string>
     <string name="accessibility_label">AutoPost poster</string>
-    <string name="accessibility_description">Lets AutoPost open TikTok, Instagram and Facebook, read their screens and tap the buttons to post the video you picked. It only acts while a posting run you started is going on.</string>
+    <string name="accessibility_description">Lets AutoPost open TikTok, Instagram, Facebook, YouTube, Pinterest and LinkedIn, read their screens and tap the buttons to post the photos or videos you picked. It only acts while a posting run you started is going on.</string>
 </resources>

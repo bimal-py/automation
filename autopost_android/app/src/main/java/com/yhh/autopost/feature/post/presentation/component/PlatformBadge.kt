@@ -36,6 +36,7 @@ fun PlatformBadge(id: PlatformId, modifier: Modifier = Modifier, size: Dp = 40.d
         PlatformId.FACEBOOK -> SolidColor(AppColors.facebookBlue)
         PlatformId.YOUTUBE -> SolidColor(AppColors.youtubeRed)
         PlatformId.PINTEREST -> SolidColor(AppColors.pinterestRed)
+        PlatformId.LINKEDIN -> SolidColor(AppColors.linkedinBlue)
     }
     Box(
         modifier.size(size).background(background, RoundedCornerShape(size * 0.28f)),
@@ -51,8 +52,12 @@ fun PlatformBadge(id: PlatformId, modifier: Modifier = Modifier, size: Dp = 40.d
             }
             PlatformId.INSTAGRAM -> Icon(Icons.Outlined.CameraAlt, null, Modifier.size(glyph), tint = Color.White)
             PlatformId.YOUTUBE -> Icon(Icons.Filled.PlayArrow, null, Modifier.size(glyph), tint = Color.White)
-            PlatformId.FACEBOOK, PlatformId.PINTEREST -> Text(
-                if (id == PlatformId.FACEBOOK) "f" else "P",
+            PlatformId.FACEBOOK, PlatformId.PINTEREST, PlatformId.LINKEDIN -> Text(
+                when (id) {
+                    PlatformId.FACEBOOK -> "f"
+                    PlatformId.PINTEREST -> "P"
+                    else -> "in"
+                },
                 color = Color.White,
                 style = TextStyle(fontSize = (size.value * 0.6f).sp, fontWeight = FontWeight.Black),
             )

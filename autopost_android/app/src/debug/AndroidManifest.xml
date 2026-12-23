@@ -13,5 +13,10 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <!-- The same remote control, without opening a screen (see RemoteReceiver). -->
+        <receiver
+            android:name="com.yhh.autopost.debug.RemoteReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

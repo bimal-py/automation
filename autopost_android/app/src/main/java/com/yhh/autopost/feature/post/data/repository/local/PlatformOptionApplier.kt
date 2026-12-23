@@ -33,7 +33,8 @@ class PlatformOptionApplier(
     /** Null when every chosen setting is in place, else why not. */
     suspend fun apply(spec: PlatformSpec, values: Map<String, String>): String? {
         // Text settings (a Pinterest board name) are used by the run itself, not set on a screen.
-        val chosen = spec.options.filter { it.type != OptionType.TEXT }.mapNotNull { option -> values[option.id]?.let { option to it } }
+        // Settings read from a screenshot (readWord) are set by the run on that hidden screen.
+        val chosen = spec.options.filter { it.type != OptionType.TEXT && it.readWord == null }.mapNotNull { option -> values[option.id]?.let { option to it } }
         if (chosen.isEmpty()) return null
         report.log(
             StepLevel.STEP,

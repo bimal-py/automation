@@ -229,6 +229,7 @@ class PostingEngine(
         // Pinterest: nothing to type, the caption went with the share.
         var typed = spec.captionInShare
         var settingsDone = false
+        hiddenSettingsDone = false
         var seenApp = false
         var lastAction: String? = null
         var repeats = 0
@@ -272,6 +273,13 @@ class PostingEngine(
                 report.log(StepLevel.INFO, "screen: ${driver.screenName()}  buttons: $buttons")
             }
 
+            // A permission question (asks the person) or a log-in screen (stops): see [setupGate].
+            when (val gate = setupGate(spec, pkg, name, current, onScreen)) {
+                is Gate.Stop -> return gate.result
+                Gate.Again -> continue
+                null -> Unit
+            }
+
             var action: String? = null
             val postButton = if (typed) driver.find(spec.postButton, onScreen) ?: aliasPost(onScreen) else null
             val screenKey = "${driver.screenName()}|${buttonsNow.joinToString("|")}"
@@ -293,31 +301,7 @@ class PostingEngine(
                     delay(2000)
                     continue
                 }
-                driver.hideKeyboard()
-                // Pinterest: the board named in Customize (or a new private one) instead of the top board.
-                val boardName = spec.board?.let { job.options[spec.id]?.get(it.option) }?.trim()?.takeIf { it.isNotEmpty() }
-                val button = if (boardName != null) {
-                    when (val board = chooseBoard(spec, name, boardName)) {
-                        is BoardChoice.Found -> board.button
-                        is BoardChoice.Problem -> return fail(spec, board.why)
-                    }
-                } else {
-                    driver.find(spec.postButton) ?: aliasPost(driver.nodes()) ?: postButton
-                }
-                savedBoard = if (spec.board != null) boardName ?: button.label else ""
-                val (shot, dump) = recorder.saveDebug(driver, "${spec.id.key}_ready")
-                val captionNote = when {
-                    spec.captionAfter != null -> "caption comes after saving"
-                    spec.captionInShare -> "caption sent with the share"
-                    else -> "caption typed"
-                }
-                report.log(StepLevel.OK, "ready to post: $captionNote, '${button.label}' button found")
-                // The board changes from post to post; the step is the same ("board").
-                learn("post", if (spec.board != null) "board" else button.label)
-                if (!job.live) return stopDryRun(spec, job, pkg, kind, appVersion, button.label, shot, dump)
-                report.log(StepLevel.STEP, "tapping '${button.label}' (LIVE)")
-                driver.click(button)
-                return afterPost(spec, pkg, name, job, kind, appVersion)
+                return postNow(spec, job, pkg, name, kind, appVersion, postButton, ::learn)
             }
 
             // Some screens hide their elements from accessibility apps (YouTube's "Add details" shows
@@ -327,51 +311,15 @@ class PostingEngine(
                 SystemClock.elapsedRealtime() - hiddenReadAt >= HIDDEN_READ_EVERY_MS
             ) {
                 hiddenReadAt = SystemClock.elapsedRealtime()
-                val words = readScreenWords()
-                val post = if (typed) wordFor(spec.postButton, words) else null
-                val box = if (!typed) wordFor(spec.captionField, words) else null
-                val next = if (post == null && box == null) wordFor(spec.nextButton, words) else null
-                if (post != null || box != null || next != null) {
-                    if (screenKey != lastHiddenNote) {
-                        lastHiddenNote = screenKey
-                        report.log(StepLevel.INFO, "$name hides this screen's buttons from AutoPost; reading its words instead: ${words.joinToString { it.text }.take(160)}")
-                    }
-                    clearOffer()
-                    stuckKey = null
-                    idleLoops = 0
-                }
-                when {
-                    post != null -> {
-                        val label = post.text.trim()
-                        driver.hideKeyboard()
-                        val (shot, dump) = recorder.saveDebug(driver, "${spec.id.key}_ready")
-                        report.log(StepLevel.OK, "ready to post: caption typed, '$label' found on screen")
-                        learn("post", label)
-                        if (!job.live) return stopDryRun(spec, job, pkg, kind, appVersion, label, shot, dump)
-                        report.log(StepLevel.STEP, "tapping '$label' (LIVE, by its position on screen)")
-                        driver.tap(post.bounds.exactCenterX(), post.bounds.exactCenterY())
-                        return afterPost(spec, pkg, name, job, kind, appVersion)
-                    }
-                    box != null -> {
-                        learn("caption", "caption")
-                        driver.tap(box.bounds.exactCenterX(), box.bounds.exactCenterY())
-                        pause(800, 1200)
-                        typed = driver.typeWithKeyboard(text)
-                        if (!typed) return fail(spec, "caption did not appear in '${box.text.trim()}' (typed through the keyboard; this screen hides its text boxes)")
-                        report.log(StepLevel.OK, "caption typed into '${box.text.trim()}' (through the keyboard: $name hides its text boxes)")
-                        driver.hideKeyboard()
-                        pause()
+                when (val step = hiddenScreenStep(spec, job, pkg, name, kind, appVersion, text, typed, screenKey, ::learn)) {
+                    is HiddenStep.Done -> return step.result
+                    is HiddenStep.Acted -> {
+                        typed = step.typed
+                        stuckKey = null
+                        idleLoops = 0
                         continue
                     }
-                    next != null -> {
-                        val label = next.text.trim()
-                        report.log(StepLevel.STEP, "tap '$label' (go to the next screen, by its position on screen)")
-                        report.status("$name · tap '$label'")
-                        learn("next", label)
-                        driver.tap(next.bounds.exactCenterX(), next.bounds.exactCenterY())
-                        pause()
-                        continue
-                    }
+                    null -> Unit
                 }
             }
 
@@ -965,11 +913,16 @@ class PostingEngine(
         name: String,
         question: AppQuestion,
         beforePost: Boolean = false,
+        /** Set for Android's permission questions: the package that shows them. */
+        permissionFrom: String? = null,
     ): String? {
         val choices = question.labels.joinToString(" or ") { "'$it'" }
         report.log(
             StepLevel.WARN,
-            if (beforePost) {
+            if (permissionFrom != null) {
+                "$name asks for a permission: “${question.title}” ($choices). AutoPost never answers permissions " +
+                    "for you: choose on the phone (without it, $name may not see the photos / videos)."
+            } else if (beforePost) {
                 "$name asks “${question.title}” ($choices) before AutoPost reached the post screen. " +
                     "It may be about another post, so AutoPost won't answer it. Answer it on the phone."
             } else {
@@ -984,9 +937,12 @@ class PostingEngine(
         try {
             while (SystemClock.elapsedRealtime() < until) {
                 val left = (until - SystemClock.elapsedRealtime()) / 1000
-                report.status("$name is asking you", "“${question.title}” Tap $choices on the phone. ${left}s")
+                report.status(
+                    if (permissionFrom != null) "$name asks for a permission" else "$name is asking you",
+                    "“${question.title}” Tap $choices on the phone. ${left}s",
+                )
                 delay(500)
-                val still = findQuestion(driver.nodes(), pkg)
+                val still = findQuestion(driver.nodes(), permissionFrom ?: pkg)
                 if (still?.title != question.title) return driver.lastTapSince(askedAt) ?: "(not seen)"
             }
             return null
@@ -1391,6 +1347,221 @@ class PostingEngine(
     }
 
     /** The renamed Post button, if one learned or found is on screen. */
+    private sealed interface Gate {
+        /** The person answered a question: look at the screen again. */
+        data object Again : Gate
+        data class Stop(val result: PostResultEntity) : Gate
+    }
+
+    /**
+     * Android asks for a permission for the app (photos, camera…): only the person may
+     * allow it, so they are asked. A log-in screen: the app is not set up for posting
+     * (AutoPost never logs in), so the run stops. Null: carry on.
+     */
+    private suspend fun setupGate(spec: PlatformSpec, pkg: String, name: String, current: String, onScreen: List<UiNode>): Gate? {
+        permissionQuestion(onScreen)?.let { (askPkg, question) ->
+            val tapped = askPerson(spec, pkg, name, question, permissionFrom = askPkg)
+                ?: return Gate.Stop(
+                    fail(
+                        spec,
+                        "$name asked for a permission (“${question.title}”) and it was not answered within ${ANSWER_WAIT_SECONDS}s. " +
+                            "Open $name once and allow it, then try again. Nothing was posted.",
+                    ),
+                )
+            report.log(StepLevel.INFO, "you answered the permission question: '$tapped'")
+            return Gate.Again
+        }
+        if (current == pkg && looksLikeLogin(spec, onScreen, pkg)) {
+            return Gate.Stop(
+                fail(
+                    spec,
+                    "$name shows a log-in screen, so it is not set up. Open $name, log in to the account to post from, " +
+                        "and try again. Nothing was posted.",
+                ),
+            )
+        }
+        return null
+    }
+
+    /** The post screen is ready: pick the post button (or board), then stop (dry run) or post. */
+    private suspend fun postNow(
+        spec: PlatformSpec,
+        job: PostJobEntity,
+        pkg: String,
+        name: String,
+        kind: String,
+        appVersion: String,
+        postButton: UiNode,
+        learn: (String, String) -> Unit,
+    ): PostResultEntity {
+        driver.hideKeyboard()
+        // Pinterest: the board named in Customize (or a new private one) instead of the top board.
+        val boardName = spec.board?.let { job.options[spec.id]?.get(it.option) }?.trim()?.takeIf { it.isNotEmpty() }
+        val button = if (boardName != null) {
+            when (val board = chooseBoard(spec, name, boardName)) {
+                is BoardChoice.Found -> board.button
+                is BoardChoice.Problem -> return fail(spec, board.why)
+            }
+        } else {
+            driver.find(spec.postButton) ?: aliasPost(driver.nodes()) ?: postButton
+        }
+        savedBoard = if (spec.board != null) boardName ?: button.label else ""
+        val (shot, dump) = recorder.saveDebug(driver, "${spec.id.key}_ready")
+        val captionNote = when {
+            spec.captionAfter != null -> "caption comes after saving"
+            spec.captionInShare -> "caption sent with the share"
+            else -> "caption typed"
+        }
+        report.log(StepLevel.OK, "ready to post: $captionNote, '${button.label}' button found")
+        // The board changes from post to post; the step is the same ("board").
+        learn("post", if (spec.board != null) "board" else button.label)
+        if (!job.live) return stopDryRun(spec, job, pkg, kind, appVersion, button.label, shot, dump)
+        report.log(StepLevel.STEP, "tapping '${button.label}' (LIVE)")
+        driver.click(button)
+        return afterPost(spec, pkg, name, job, kind, appVersion)
+    }
+
+    private sealed interface HiddenStep {
+        data class Done(val result: PostResultEntity) : HiddenStep
+        /** Tapped or typed; [typed] is whether the caption is in now. */
+        data class Acted(val typed: Boolean) : HiddenStep
+    }
+
+    /** Set once per post: hidden-screen settings (YouTube Visibility) were handled. */
+    private var hiddenSettingsDone = false
+
+    /**
+     * Some screens hide their elements from accessibility apps (YouTube's "Add details"
+     * shows AutoPost an empty page): read their words from a screenshot, tap by
+     * position, and type through the keyboard connection. Null: nothing known here.
+     */
+    private suspend fun hiddenScreenStep(
+        spec: PlatformSpec,
+        job: PostJobEntity,
+        pkg: String,
+        name: String,
+        kind: String,
+        appVersion: String,
+        text: String,
+        typed: Boolean,
+        screenKey: String,
+        learn: (String, String) -> Unit,
+    ): HiddenStep? {
+        val words = readScreenWords()
+        val post = if (typed) wordFor(spec.postButton, words) else null
+        val box = if (!typed) wordFor(spec.captionField, words) else null
+        val next = if (post == null && box == null) wordFor(spec.nextButton, words) else null
+        if (post == null && box == null && next == null) return null
+        if (screenKey != lastHiddenNote) {
+            lastHiddenNote = screenKey
+            report.log(StepLevel.INFO, "$name hides this screen's buttons from AutoPost; reading its words instead: ${words.joinToString { it.text }.take(160)}")
+        }
+        clearOffer()
+        when {
+            post != null -> {
+                val label = post.text.trim()
+                driver.hideKeyboard()
+                // Settings on this hidden screen (YouTube: Visibility), read and checked from screenshots.
+                if (!hiddenSettingsDone) {
+                    hiddenSettingsDone = true
+                    hiddenSettings(spec, job.options[spec.id].orEmpty())?.let { return HiddenStep.Done(fail(spec, it)) }
+                    if (spec.options.any { it.readWord != null && job.options[spec.id]?.containsKey(it.id) == true }) {
+                        learn("settings", "settings")
+                        return HiddenStep.Acted(typed) // read the screen again before posting
+                    }
+                }
+                val (shot, dump) = recorder.saveDebug(driver, "${spec.id.key}_ready")
+                report.log(StepLevel.OK, "ready to post: caption typed, '$label' found on screen")
+                learn("post", label)
+                if (!job.live) return HiddenStep.Done(stopDryRun(spec, job, pkg, kind, appVersion, label, shot, dump))
+                report.log(StepLevel.STEP, "tapping '$label' (LIVE, by its position on screen)")
+                driver.tap(post.bounds.exactCenterX(), post.bounds.exactCenterY())
+                return HiddenStep.Done(afterPost(spec, pkg, name, job, kind, appVersion))
+            }
+            box != null -> {
+                learn("caption", "caption")
+                driver.tap(box.bounds.exactCenterX(), box.bounds.exactCenterY())
+                pause(800, 1200)
+                // Hidden boxes (YouTube's Short title) are one line: a line break there is
+                // dropped and glues words together ("ignore#test"), so breaks become spaces.
+                val line = text.replace(LINE_BREAKS, " ").trim()
+                if (!driver.typeWithKeyboard(line)) return HiddenStep.Done(fail(spec, "caption did not appear in '${box.text.trim()}' (typed through the keyboard; this screen hides its text boxes)"))
+                report.log(StepLevel.OK, "caption typed into '${box.text.trim()}' (through the keyboard: $name hides its text boxes)")
+                driver.hideKeyboard()
+                pause()
+                return HiddenStep.Acted(typed = true)
+            }
+            next != null -> {
+                val label = next.text.trim()
+                report.log(StepLevel.STEP, "tap '$label' (go to the next screen, by its position on screen)")
+                report.status("$name · tap '$label'")
+                learn("next", label)
+                driver.tap(next.bounds.exactCenterX(), next.bounds.exactCenterY())
+                pause()
+                return HiddenStep.Acted(typed)
+            }
+        }
+        return null
+    }
+
+    /** Android's permission question over the app ("Allow YouTube to access photos?"), with the package showing it. */
+    private fun permissionQuestion(onScreen: List<UiNode>): Pair<String, AppQuestion>? {
+        val from = onScreen.firstOrNull { it.isVisible && it.packageName in PERMISSION_PACKAGES }?.packageName ?: return null
+        return findQuestion(onScreen, from)?.let { from to it }
+    }
+
+    /** A log-in / sign-up screen: a password box, or two log-in words (platforms.json common.loginWords). */
+    private fun looksLikeLogin(spec: PlatformSpec, onScreen: List<UiNode>, pkg: String): Boolean {
+        val mine = onScreen.filter { it.isVisible && it.packageName == pkg }
+        if (mine.any { it.info.isPassword }) return true
+        val words = spec.loginWords ?: return false
+        return mine.flatMap { listOf(it.text.trim(), it.desc.trim()) }
+            .filter { it.isNotEmpty() && words.matches(it) }
+            .map { it.lowercase() }
+            .distinct().size >= 2
+    }
+
+    /**
+     * Settings on a screen that hides its elements (YouTube "Add details" → Visibility):
+     * tap the word showing the current value, tap the wanted choice's word, leave
+     * with Back, then read the screen again to check it took. Null if all set.
+     * A setting that can't be checked stops the run (never "Private" posted Public).
+     */
+    private suspend fun hiddenSettings(spec: PlatformSpec, values: Map<String, String>): String? {
+        for (option in spec.options) {
+            val readWord = option.readWord ?: continue
+            val value = values[option.id] ?: continue
+            val choice = option.choices.firstOrNull { it.value == value } ?: continue
+            val want = choice.word ?: return "${option.label}: no word for '${choice.label}' in platforms.json"
+            fun showing(words: List<ScreenWords>) = words.firstOrNull { readWord.matches(it.text.trim()) }
+            val now = showing(readScreenWords()) ?: return "${option.label} was not found on ${spec.id.label}'s screen"
+            if (want.matches(now.text.trim())) {
+                report.log(StepLevel.OK, "${option.label}: already ${choice.label}")
+                continue
+            }
+            report.log(StepLevel.STEP, "${option.label} → ${choice.label} (read from the screen)")
+            report.status("${spec.id.label} · ${option.label}", "Setting it to ${choice.label}")
+            driver.tap(now.bounds.exactCenterX(), now.bounds.exactCenterY())
+            pause(1200, 1600)
+            val choices = readScreenWords()
+            val target = choices.firstOrNull { want.matches(it.text.trim()) }
+                ?: return "${option.label}: '${choice.label}' was not offered on ${spec.id.label}'s screen"
+            driver.tap(target.bounds.exactCenterX(), target.bounds.exactCenterY())
+            pause(800, 1200)
+            // Still on the list of choices (several values showing)? Leave it with Back.
+            if (readScreenWords().count { readWord.matches(it.text.trim()) } >= 2) {
+                driver.back()
+                pause(1200, 1600)
+            }
+            val after = showing(readScreenWords())
+            if (after == null || !want.matches(after.text.trim())) {
+                return "${option.label} could not be set to ${choice.label} (the screen shows '${after?.text?.trim() ?: "?"}'). Nothing was posted."
+            }
+            report.log(StepLevel.OK, "${option.label}: ${choice.label} (checked on screen)")
+        }
+        return null
+    }
+
     /** When the words of a hidden screen were last read (a screenshot each time, so not every loop). */
     private var hiddenReadAt = 0L
     private var lastHiddenNote: String? = null
@@ -1635,8 +1806,17 @@ class PostingEngine(
         const val CAPTION_AFTER_BACKS = 6
         /** How long each "caption after saving" step may take to show. */
         const val CAPTION_AFTER_WAIT_MS = 8_000L
+        /** Apps that show Android's permission questions (Google's, AOSP, MIUI's). */
+        val PERMISSION_PACKAGES = setOf(
+            "com.google.android.permissioncontroller",
+            "com.android.permissioncontroller",
+            "com.lbe.security.miui",
+        )
         /** How often a screen that hides its elements is read from a screenshot. */
         const val HIDDEN_READ_EVERY_MS = 2_500L
+
+        /** Line breaks with the spaces around them, for one-line caption boxes. */
+        private val LINE_BREAKS = Regex("\\s*\\n\\s*")
 
         /** The app shows the same status ("Syncing sounds...") this long: offer Keep waiting / Press Back. */
         const val STALL_ASK_AFTER_MS = 25_000L

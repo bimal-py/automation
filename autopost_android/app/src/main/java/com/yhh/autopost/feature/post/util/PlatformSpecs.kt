@@ -45,6 +45,8 @@ data class PlatformSpec(
     val posted: List<Selector> = emptyList(),
     /** Pinterest: the caption is added by editing the saved Pin. */
     val captionAfter: CaptionAfterSpec? = null,
+    /** Words of a log-in screen (platforms.json common.loginWords). */
+    val loginWords: Regex? = null,
     /** Pinterest: the board named in Customize (created private if missing). */
     val board: BoardPickSpec? = null,
     /** Every typing box (the last-resort caption box). */
@@ -67,6 +69,8 @@ data class OptionSpec(
     val choices: List<ChoiceSpec>,
     /** Tapped to leave the sheet; empty = press Back. */
     val close: List<Selector>,
+    /** Screens that hide their elements: the word showing the current value (read from a screenshot). */
+    val readWord: Regex? = null,
 )
 
 /** See BoardPickModel: find the row named [option]'s value, or create it (private). */
@@ -90,7 +94,7 @@ data class CaptionAfterSpec(
     val maxLength: Int,
 )
 
-data class ChoiceSpec(val value: String, val label: String, val select: List<Selector>)
+data class ChoiceSpec(val value: String, val label: String, val select: List<Selector>, val word: Regex? = null)
 
 object PlatformSpecs {
     /** The file inside the APK, and the name of the editable copy. */

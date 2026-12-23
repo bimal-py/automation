@@ -18,7 +18,9 @@
     "Facebook 591: tapping \"What's on your mind?\" opens a full-screen \"Add text\" editor for the post's text, with Done at the top; \"done\" is in Facebook's next (after \"next\").",
     "dryRunCleanup (after a DRY RUN only): Facebook keeps an unfinished post and puts the next share into it (the wrong media), so a dry run backs out and discards its own test post: Back (preview) → Close (editor) → DISCARD (\"Discard changes?\"). dryRunBack: the phone's Back key after a dry run (TikTok: once leaves its post screen; without it TikTok reopened the old test post on the next share). And on any app, if the caption box already has text when AutoPost arrives, the run stops: that is an unfinished post from before.",
     "YouTube (21.50, 2026-12-22): videos only, one per post (several videos would be separate uploads). Shared to Shell_UploadActivity → Shorts editor (Next ×2) → 'Add details'. That screen hides its elements from accessibility apps, so AutoPost reads its words on-device (ML Kit), taps 'Caption your Short' by position, types through the keyboard connection, and finds 'Upload Short'. The caption box is the Short's title (YouTube allows 100 characters). Visibility defaults to Public. Dry-run clean-up: Back → Discard → Exit editor → Continue ('Delete edits?').",
-    "Pinterest (14.47.0, 2026-12-22): one photo per Pin (no videos, no several photos through sharing). Shared to PinItActivity, which is only a 'Save to board' list: no caption box, and tapping a board saves the Pin at once, so the top board row is the 'post' button (not always the last-used board). Pinterest ignores a caption sent with the share (live test), so the caption is added after saving (captionAfter): Pinterest shows 'Saved to <board>' and then may stay anywhere (board page, home feed), so AutoPost presses Back to the main screens, opens Saved → Pins → the newest Pin, checks its board button shows the board just used, → More actions → Edit, checks the Description is still empty, types it (500 characters) → Done. If a step is missing, the Pin stays up without its caption and the run warns. Dry run: stops before the board tap, then Cancel. Board (Customize, text): the named board is found in the list (scrolling); a new name is created from the share screen's 'Create board' form (name, 'Make this board private' ON, Create, which also saves the Pin). Board names: 50 characters. Shared with shareFresh (clear task): if Pinterest was left open, a normal share only brings that screen back."
+    "Pinterest (14.47.0, 2026-12-22): one photo per Pin (no videos, no several photos through sharing). Shared to PinItActivity, which is only a 'Save to board' list: no caption box, and tapping a board saves the Pin at once, so the top board row is the 'post' button (not always the last-used board). Pinterest ignores a caption sent with the share (live test), so the caption is added after saving (captionAfter): Pinterest shows 'Saved to <board>' and then may stay anywhere (board page, home feed), so AutoPost presses Back to the main screens, opens Saved → Pins → the newest Pin, checks its board button shows the board just used, → More actions → Edit, checks the Description is still empty, types it (500 characters) → Done. If a step is missing, the Pin stays up without its caption and the run warns. Dry run: stops before the board tap, then Cancel. Board (Customize, text): the named board is found in the list (scrolling); a new name is created from the share screen's 'Create board' form (name, 'Make this board private' ON, Create, which also saves the Pin). Board names: 50 characters. Shared with shareFresh (clear task): if Pinterest was left open, a normal share only brings that screen back.",
+    "LinkedIn (4.1.1286, 2026-12-23): shared to SharingDeepLinkActivity (never MessagingDeepLinkActivity: that sends a message). Takes 1 or several photos, or 1 video; no mix. One-screen composer: 'Share your thoughts…' box, Post settings (Anyone), Schedule post, Post. Dry-run clean-up: Close → 'Save for later?' → Discard. The phone's MIUI App lock must be off for LinkedIn.",
+    "Permissions and log-in (2026-12-23): AutoPost never taps Allow on Android's permission questions (asks the person instead), and stops with 'not set up' when an app shows a log-in screen. YouTube Visibility (Customize) is set on the hidden 'Add details' screen by its words: tap the current value → Set visibility → the choice → Back, then checked."
   ],
   "common": {
     "textBox": "android\\.widget\\.(EditText|AutoCompleteTextView|MultiAutoCompleteTextView)",
@@ -30,7 +32,7 @@
     ],
     "dismiss": [
       {
-        "button": "^(ok|okay|got it|not now|skip|allow|allow all|while using the app|only this time|try it|continue)$"
+        "button": "^(ok|okay|got it|not now|skip|try it|continue)$"
       }
     ]
   },
@@ -535,7 +537,32 @@
           "button": "^(upload|upload short|upload video|post)$"
         }
       ],
-      "options": [],
+      "options": [
+        {
+          "id": "visibility",
+          "label": "Visibility",
+          "description": "Who can see the upload. Default: YouTube's own (Public). Videos up to 3 minutes become Shorts; longer ones normal videos (YouTube decides).",
+          "type": "choice",
+          "readWord": "^(public|unlisted|private)$",
+          "choices": [
+            {
+              "value": "public",
+              "label": "Public",
+              "word": "^public$"
+            },
+            {
+              "value": "unlisted",
+              "label": "Unlisted",
+              "word": "^unlisted$"
+            },
+            {
+              "value": "private",
+              "label": "Private",
+              "word": "^private$"
+            }
+          ]
+        }
+      ],
       "caption": [
         {
           "text": "^(caption your short|add a title|create a title|title).*$"
@@ -686,6 +713,40 @@
       },
       "dryRunBack": 1,
       "shareFresh": true
+    },
+    {
+      "id": "linkedin",
+      "label": "LinkedIn",
+      "packages": [
+        "com.linkedin.android"
+      ],
+      "shareComponents": [
+        "com.linkedin.android/com.linkedin.android.publishing.sharing.SharingDeepLinkActivity"
+      ],
+      "media": {
+        "photos": true,
+        "videos": true,
+        "mixed": false,
+        "maxItems": 20,
+        "maxVideos": 1
+      },
+      "caption": [
+        {
+          "className": "android\\.widget\\.EditText",
+          "text": "^(what do you want to talk about|share your thoughts|start a post|add a comment).*$"
+        }
+      ],
+      "post": [
+        {
+          "button": "^post$"
+        }
+      ],
+      "options": [],
+      "dryRunCleanup": [
+        {
+          "desc": "^close$"
+        }
+      ]
     }
   ]
 }

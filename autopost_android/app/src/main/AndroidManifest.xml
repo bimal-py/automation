@@ -26,6 +26,7 @@
         <package android:name="com.facebook.katana" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.pinterest" />
+        <package android:name="com.linkedin.android" />
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="video/*" />

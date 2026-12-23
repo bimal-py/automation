@@ -21,6 +21,11 @@ data class CommonModel(
     val captionHints: String = ".*(caption|description).*",
     val next: List<SelectorModel> = emptyList(),
     val dismiss: List<SelectorModel> = emptyList(),
+    /**
+     * Words of a log-in / sign-up screen. Two of them on the app's screen (or a
+     * password box) mean the app is not set up: the run stops, nothing is posted.
+     */
+    val loginWords: String = "^(log ?in|sign in|sign up|create (an |new )?account|forgot( your)? password\\??|continue with (google|facebook|apple|email|phone))$",
 )
 
 @Serializable
@@ -148,6 +153,12 @@ data class OptionModel(
     val choices: List<ChoiceModel> = emptyList(),
     /** Tapped to leave the sheet; without it Back is pressed. */
     val close: List<SelectorModel> = emptyList(),
+    /**
+     * For screens that hide their elements (YouTube's upload): the on-screen word
+     * that shows the current value (e.g. "^(public|unlisted|private)$"). It is
+     * tapped to open the choices, each found by its [ChoiceModel.word].
+     */
+    val readWord: String? = null,
 )
 
 @Serializable
@@ -155,4 +166,6 @@ data class ChoiceModel(
     val value: String,
     val label: String,
     val select: List<SelectorModel> = emptyList(),
+    /** The choice's word on a screen that hides its elements (see OptionModel.readWord). */
+    val word: String? = null,
 )

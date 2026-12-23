@@ -131,7 +131,7 @@ private fun SetupContent(
         else -> emptyList()
     }
 
-    val appChecks = setOf(SetupCheckId.APP_TIKTOK, SetupCheckId.APP_INSTAGRAM, SetupCheckId.APP_FACEBOOK, SetupCheckId.APP_YOUTUBE, SetupCheckId.APP_PINTEREST)
+    val appChecks = setOf(SetupCheckId.APP_TIKTOK, SetupCheckId.APP_INSTAGRAM, SetupCheckId.APP_FACEBOOK, SetupCheckId.APP_YOUTUBE, SetupCheckId.APP_PINTEREST, SetupCheckId.APP_LINKEDIN)
     val groups = listOf(
         "Required" to state.checks.filter { it.required },
         "Recommended" to state.checks.filter { !it.required && it.id !in appChecks },
@@ -164,6 +164,7 @@ private fun SetupContent(
                 item(key = title) {
                     AppSectionCard(title = title) {
                         Column {
+                            if (title == "Apps") AppsReadyNote()
                             checks.forEachIndexed { i, check ->
                                 if (i > 0) HorizontalDivider(color = AppTheme.colors.outlineVariant)
                                 SetupCheckTile(check, actionsFor(check))
@@ -236,3 +237,20 @@ private fun Context.copyText(text: String) {
 @SuppressLint("BatteryLife") // personal tool, installed by hand; not for the Play Store
 private fun Context.askIgnoreBatteryOptimizations() =
     open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+
+/**
+ * AutoPost only posts through apps that are already set up: it never logs in
+ * and never answers permission questions for you.
+ */
+@Composable
+private fun AppsReadyNote() {
+    Text(
+        "Set up each app before posting with it: open it, log in to the account you want to post from, " +
+            "and allow it to use your photos and videos (posting once by hand is an easy check). " +
+            "AutoPost never logs in for you: if an app shows a log-in screen, it stops and nothing is posted. " +
+            "If an app asks for a permission during a post, AutoPost asks you to answer it on the phone.",
+        style = AppTheme.typography.bodySmall,
+        color = AppTheme.colors.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = AppSpacing.sm),
+    )
+}

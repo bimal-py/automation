@@ -155,6 +155,7 @@ class PlatformConfigStore @Inject constructor(
                 dryRunCleanup = p.dryRunCleanup.toSelectors(),
                 dryRunBack = p.dryRunBack.coerceIn(0, 3),
                 captionInShare = p.captionInShare,
+                loginWords = rx(common.loginWords),
                 shareFresh = p.shareFresh,
                 posted = p.posted.toSelectors(),
                 board = p.board?.let { b ->
@@ -217,8 +218,9 @@ class PlatformConfigStore @Inject constructor(
             type = type,
             open = open.toSelectors(),
             target = target.toSelectors(),
-            choices = choices.map { ChoiceSpec(it.value, it.label, it.select.toSelectors()) },
+            choices = choices.map { ChoiceSpec(it.value, it.label, it.select.toSelectors(), it.word?.let(::rx)) },
             close = close.toSelectors(),
+            readWord = readWord?.let(::rx),
         )
     }
 

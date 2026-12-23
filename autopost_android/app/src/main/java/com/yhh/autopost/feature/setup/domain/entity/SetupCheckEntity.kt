@@ -21,4 +21,5 @@ enum class SetupCheckId {
     APP_FACEBOOK,
     APP_YOUTUBE,
     APP_PINTEREST,
+    APP_LINKEDIN,
 }
