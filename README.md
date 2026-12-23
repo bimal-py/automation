@@ -13,6 +13,22 @@
 
 ---
 
+<div align="center">
+
+<img src="docs/media/autopost-demo.gif" width="300" alt="AutoPost demo: one dry run posts three photos with a caption to TikTok and Instagram, stopping before the final Post button">
+
+<sub>A dry run, sped up: three photos and one caption go to TikTok, then Instagram. [Watch at normal speed (MP4)](docs/media/autopost-demo.mp4)</sub>
+
+</div>
+
+## Screenshots
+
+| New post | Pick photos and videos | Choose the apps |
+|:-:|:-:|:-:|
+| <img src="docs/screenshots/01-new-post.png" width="240" alt="New post screen with three photos, a caption and hashtags"> | <img src="docs/screenshots/02-pick-media.png" width="240" alt="Gallery picker with three photos selected in order"> | <img src="docs/screenshots/03-post-to-apps.png" width="240" alt="List of apps to post to, with dry run and live mode"> |
+| **Per-app settings** | **History** | **Setup** |
+| <img src="docs/screenshots/04-app-settings.png" width="240" alt="TikTok settings: who can view, comments and more"> | <img src="docs/screenshots/05-history.png" width="240" alt="History of posting runs with their results"> | <img src="docs/screenshots/06-setup.png" width="240" alt="Setup checklist: accessibility, notifications, battery, photos"> |
+
 ## Why AutoPost?
 
 Posting the same reel or photo to six apps means six uploads, six captions and six rounds of tapping through each app's own screens. Official APIs for cross-posting need business accounts, app reviews and tokens, and most don't allow personal profiles.
@@ -57,6 +73,7 @@ AutoPost never logs in for you and never answers permission questions for you.
 - Post **once by hand** in each app, so it already has permission to use your photos and videos and has shown its first-time tips.
 - If an app shows a log-in screen during a run, AutoPost stops for that app and posts nothing. If an app asks for a permission, AutoPost asks you to answer it on the phone.
 - Keep the phone unlocked while it posts.
+- **Xiaomi, Redmi and POCO phones:** turn off **Settings → Additional settings → Gesture shortcuts → Close app** (long-press Back). When the phone is busy, AutoPost's Back press can count as a long press, and MIUI then closes the app in the middle of a post.
 
 ## How it works
 
