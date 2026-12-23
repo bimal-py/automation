@@ -4,7 +4,7 @@
 # 1. tags v1.0.1 and pushes the tag (GitHub Actions builds, signs and publishes the APK),
 # 2. waits for that build,
 # 3. updates the APK name in the README's install help (adb install AutoPost-x.y.z.apk) and pushes that.
-# The README's "Download APK" buttons open releases/latest, so they never need changing.
+# The README's "Download APK" buttons link releases/latest/download/AutoPost.apk, so they never need changing.
 # Run it from this folder with everything committed and pushed to main
 # (any local branch is fine, as long as it is the same commit as GitHub's main).
 set -e

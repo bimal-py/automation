@@ -4,7 +4,7 @@
 
 **A free, open-source social media auto poster for Android.** Pick a photo or video, write one caption, and AutoPost posts it to **TikTok, Instagram, Facebook, YouTube Shorts, Pinterest and LinkedIn** through the apps already on your phone. No API keys, no developer accounts, and no passwords are handed to a third-party service.
 
-<a href="https://github.com/bimal-py/automation/releases/latest"><img src="docs/media/download-apk.svg" width="300" alt="Download the AutoPost APK for Android"></a>
+<a href="https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk"><img src="docs/media/download-apk.svg" width="300" alt="Download the AutoPost APK for Android"></a>
 
 [![Latest release](https://img.shields.io/github/v/release/bimal-py/automation?label=Latest%20release&logo=android&color=7a1f3d)](https://github.com/bimal-py/automation/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -67,7 +67,7 @@ Apps change their screens often. Each app's steps live in one editable file, [`p
 
 ## Download and install
 
-<a href="https://github.com/bimal-py/automation/releases/latest"><img src="docs/media/download-apk.svg" width="260" alt="Download the AutoPost APK for Android"></a>
+<a href="https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk"><img src="docs/media/download-apk.svg" width="260" alt="Download the AutoPost APK for Android"></a>
 
 > [!IMPORTANT]
 > **If your phone says "App blocked to protect your device":** this is Google Play Protect, not a problem with AutoPost. Since 2024 Google blocks any app that uses **Accessibility** when it is installed from a browser, a messaging app or a file manager, no matter who made it, because scam apps misuse Accessibility. AutoPost needs Accessibility to tap and type in the other apps, so it is blocked too. To install it anyway, pick **one** of these:
@@ -75,7 +75,7 @@ Apps change their screens often. Each app's steps live in one editable file, [`p
 > 1. **Turn off Play Protect scanning while you install:** open the **Play Store** → tap your profile picture → **Play Protect** → ⚙ (settings, top right) → turn off **Scan apps with Play Protect**. Install AutoPost, then go back and **turn scanning on again**.
 > 2. **Install from a computer:** turn on USB debugging on the phone, connect it, and run `adb install AutoPost-1.0.0.apk`. Google does not treat this as a risky download, so nothing is blocked.
 
-1. On your phone, tap **[Download APK](https://github.com/bimal-py/automation/releases/latest)**. It opens the newest release: under **Assets**, tap **`AutoPost-x.y.z.apk`** to download it. Then open the downloaded file and allow "Install unknown apps" for your browser or file manager when asked. Older versions are on the [**Releases**](https://github.com/bimal-py/automation/releases) page.
+1. On your phone, tap **[Download APK](https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk)** to download the newest version (or open the [newest release](https://github.com/bimal-py/automation/releases/latest) and tap the APK under **Assets**). Then open the downloaded file and allow "Install unknown apps" for your browser or file manager when asked. Older versions are on the [**Releases**](https://github.com/bimal-py/automation/releases) page.
 2. **Android 13 and newer:** apps installed from outside the Play Store can't turn on accessibility until you allow it. Open **Settings → Apps → AutoPost → ⋮ (top right) → Allow restricted settings**.
 3. **Blocked by Play Protect?** Follow one of the two ways in the box above.
 4. Open AutoPost and follow the **Setup** screen. It asks for:
@@ -164,7 +164,7 @@ Then release with one command from the repository folder:
 ./release.sh 1.0.1
 ```
 
-It tags the version, waits while the [Android release](.github/workflows/android-release.yml) workflow runs the tests, builds the signed APK and publishes the GitHub Release (APK plus SHA-256 checksum), and then updates the APK name in the README's install help. The **Download APK** buttons open the newest release by themselves.
+It tags the version, waits while the [Android release](.github/workflows/android-release.yml) workflow runs the tests, builds the signed APK and publishes the GitHub Release (APK plus SHA-256 checksum), and then updates the APK name in the README's install help. The **Download APK** buttons always download the newest APK by themselves.
 
 </details>
 
