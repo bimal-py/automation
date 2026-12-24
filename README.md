@@ -15,10 +15,10 @@
 
 > [!IMPORTANT]
 > **Android may say "App blocked to protect your device" when you install AutoPost.** Google Play Protect blocks every app that uses Accessibility when it is installed from a browser or file manager, and AutoPost needs Accessibility to tap the post buttons for you. To install it anyway, pick one:
-> 1. **Play Store** → your profile picture → **Play Protect** → ⚙ settings → turn off **Scan apps with Play Protect**, install AutoPost, then **turn scanning back on**.
+> 1. **Play Store** → your profile picture → **Play Protect** → ⚙ settings → turn off **Scan apps with Play Protect** → tap **Pause** (scanning turns itself back on the next day), then install AutoPost.
 > 2. Or install it from a computer with USB debugging on: `adb install AutoPost-1.0.0.apk`
 >
-> More in [Download and install](#download-and-install).
+> Step-by-step videos in [Video guide: install and permissions](#video-guide-install-and-permissions).
 
 ---
 
@@ -72,16 +72,38 @@ Apps change their screens often. Each app's steps live in one editable file, [`p
 > [!IMPORTANT]
 > **If your phone says "App blocked to protect your device":** this is Google Play Protect, not a problem with AutoPost. Since 2024 Google blocks any app that uses **Accessibility** when it is installed from a browser, a messaging app or a file manager, no matter who made it, because scam apps misuse Accessibility. AutoPost needs Accessibility to tap and type in the other apps, so it is blocked too. To install it anyway, pick **one** of these:
 >
-> 1. **Turn off Play Protect scanning while you install:** open the **Play Store** → tap your profile picture → **Play Protect** → ⚙ (settings, top right) → turn off **Scan apps with Play Protect**. Install AutoPost, then go back and **turn scanning on again**.
+> 1. **Pause Play Protect scanning while you install:** open the **Play Store** → tap your profile picture → **Play Protect** → ⚙ (settings, top right) → turn off **Scan apps with Play Protect**. Android asks "Pause app scanning instead?": tap **Pause** and confirm with your PIN. Scanning turns itself back on the next day. (If you tap **Turn off** instead, remember to turn it on again after installing.) Then install AutoPost.
 > 2. **Install from a computer:** turn on USB debugging on the phone, connect it, and run `adb install AutoPost-1.0.0.apk`. Google does not treat this as a risky download, so nothing is blocked.
 
 1. On your phone, tap **[Download APK](https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk)** to download the newest version (or open the [newest release](https://github.com/bimal-py/automation/releases/latest) and tap the APK under **Assets**). Then open the downloaded file and allow "Install unknown apps" for your browser or file manager when asked. Older versions are on the [**Releases**](https://github.com/bimal-py/automation/releases) page.
-2. **Android 13 and newer:** apps installed from outside the Play Store can't turn on accessibility until you allow it. Open **Settings → Apps → AutoPost → ⋮ (top right) → Allow restricted settings**.
+2. **Android 13 and newer:** apps installed from outside the Play Store can't turn on accessibility until you allow it. Open **Settings → Apps → AutoPost → ⋮ (top right) → Allow restricted settings** (or tap **App info** on AutoPost's Setup screen to get there).
 3. **Blocked by Play Protect?** Follow one of the two ways in the box above.
 4. Open AutoPost and follow the **Setup** screen. It asks for:
    - **Accessibility** (to tap and type in the other apps, only while a run you started is going on),
    - **Photos and videos** (to show your gallery),
    - **Notifications** (to show progress).
+
+### Video guide: install and permissions
+
+<div align="center">
+
+| 1. Let the APK install (Play Protect) | 2. Turn on Accessibility |
+|:-:|:-:|
+| <img src="docs/media/install-turn-off-play-protect.gif" width="260" alt="Play Store, profile picture, Play Protect, settings, Scan apps with Play Protect turned off, Pause app scanning chosen"> | <img src="docs/media/setup-allow-accessibility.gif" width="260" alt="AutoPost Setup, Open accessibility, restricted setting blocked, App info, Allow restricted settings, AutoPost poster switched on, Setup says Ready to post"> |
+| [Watch as MP4](docs/media/install-turn-off-play-protect.mp4) | [Watch as MP4](docs/media/setup-allow-accessibility.mp4) |
+
+</div>
+
+<sub>The PIN screens are cut out of both videos (Android hides them in screen recordings anyway).</sub>
+
+**1. Let the APK install.** Play Store → profile picture → **Play Protect** → ⚙ → turn off **Scan apps with Play Protect** → **Pause** → enter your PIN. Now install the APK. Scanning comes back on by itself the next day.
+
+**2. Turn on Accessibility.**
+1. In AutoPost, open **Setup** and tap **Open accessibility** → **Downloaded apps** → **AutoPost poster**.
+2. The first time, Android says **"App was denied access"** (a restricted setting). Tap **OK**.
+3. Back in Setup, tap **App info** (or long-press AutoPost's icon → **App info**) → **⋮** (top right) → **Allow restricted settings** → enter your PIN. You'll see "Restricted settings allowed for AutoPost".
+4. Go back to **Accessibility → Downloaded apps → AutoPost poster**, switch it on and tap **Allow**.
+5. Return to AutoPost: Setup now says **Ready to post**.
 
 ### Set up each app first
 
