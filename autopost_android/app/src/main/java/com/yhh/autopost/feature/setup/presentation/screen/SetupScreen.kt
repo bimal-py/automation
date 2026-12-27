@@ -131,7 +131,7 @@ private fun SetupContent(
         else -> emptyList()
     }
 
-    val appChecks = setOf(SetupCheckId.APP_TIKTOK, SetupCheckId.APP_INSTAGRAM, SetupCheckId.APP_FACEBOOK, SetupCheckId.APP_YOUTUBE, SetupCheckId.APP_PINTEREST, SetupCheckId.APP_LINKEDIN)
+    val appChecks = setOf(SetupCheckId.APP_TIKTOK, SetupCheckId.APP_INSTAGRAM, SetupCheckId.APP_FACEBOOK, SetupCheckId.APP_YOUTUBE, SetupCheckId.APP_PINTEREST, SetupCheckId.APP_LINKEDIN, SetupCheckId.APP_REDDIT)
     val groups = listOf(
         "Required" to state.checks.filter { it.required },
         "Recommended" to state.checks.filter { !it.required && it.id !in appChecks },

@@ -20,7 +20,8 @@
     "YouTube (21.50, 2026-12-22): videos only, one per post (several videos would be separate uploads). Shared to Shell_UploadActivity → Shorts editor (Next ×2) → 'Add details'. That screen hides its elements from accessibility apps, so AutoPost reads its words on-device (ML Kit), taps 'Caption your Short' by position, types through the keyboard connection, and finds 'Upload Short'. The caption box is the Short's title (YouTube allows 100 characters). Visibility defaults to Public. Dry-run clean-up: Back → Discard → Exit editor → Continue ('Delete edits?').",
     "Pinterest (14.47.0, 2026-12-22): one photo per Pin (no videos, no several photos through sharing). Shared to PinItActivity, which is only a 'Save to board' list: no caption box, and tapping a board saves the Pin at once, so the top board row is the 'post' button (not always the last-used board). Pinterest ignores a caption sent with the share (live test), so the caption is added after saving (captionAfter): Pinterest shows 'Saved to <board>' and then may stay anywhere (board page, home feed), so AutoPost presses Back to the main screens, opens Saved → Pins → the newest Pin, checks its board button shows the board just used, → More actions → Edit, checks the Description is still empty, types it (500 characters) → Done. If a step is missing, the Pin stays up without its caption and the run warns. Dry run: stops before the board tap, then Cancel. Board (Customize, text): the named board is found in the list (scrolling); a new name is created from the share screen's 'Create board' form (name, 'Make this board private' ON, Create, which also saves the Pin). Board names: 50 characters. Shared with shareFresh (clear task): if Pinterest was left open, a normal share only brings that screen back.",
     "LinkedIn (4.1.1286, 2026-12-23): shared to SharingDeepLinkActivity (never MessagingDeepLinkActivity: that sends a message). Takes 1 or several photos, or 1 video; no mix. One-screen composer: 'Share your thoughts…' box, Post settings (Anyone), Schedule post, Post. Dry-run clean-up: Close → 'Save for later?' → Discard. The phone's MIUI App lock must be off for LinkedIn.",
-    "Permissions and log-in (2026-12-23): AutoPost never taps Allow on Android's permission questions (asks the person instead), and stops with 'not set up' when an app shows a log-in screen. YouTube Visibility (Customize) is set on the hidden 'Add details' screen by its words: tap the current value → Set visibility → the choice → Back, then checked."
+    "Permissions and log-in (2026-12-23): AutoPost never taps Allow on Android's permission questions (asks the person instead), and stops with 'not set up' when an app shows a log-in screen. YouTube Visibility (Customize) is set on the hidden 'Add details' screen by its words: tap the current value → Set visibility → the choice → Back, then checked.",
+    "Reddit (2026.50.0, 2026-12-27): shared to com.reddit.sharing.ShareActivity. Photos only (1-20): Reddit dropped every video share on the test account (ShareActivity closes, sometimes with a toast). The title box (id post_title_field, which sometimes has no id) gets the caption without hashtags, on one line, at most 300 characters (captionRules). After Next (or before the composer), the 'Select community' sheet: AutoPost types the community from Customize and taps exactly 'r/<name>', tapping Retry when Reddit 'had some trouble loading the data'. It never picks a suggested community. Dry-run clean-up: Back, then Discard on 'Save draft?'."
   ],
   "common": {
     "textBox": "android\\.widget\\.(EditText|AutoCompleteTextView|MultiAutoCompleteTextView)",
@@ -746,6 +747,99 @@
       "dryRunCleanup": [
         {
           "desc": "^close$"
+        }
+      ]
+    },
+    {
+      "id": "reddit",
+      "label": "Reddit",
+      "packages": [
+        "com.reddit.frontpage"
+      ],
+      "shareComponents": [
+        "com.reddit.frontpage/com.reddit.sharing.ShareActivity"
+      ],
+      "media": {
+        "photos": true,
+        "videos": false,
+        "mixed": false,
+        "maxItems": 20
+      },
+      "caption": [
+        {
+          "viewId": "post_title_field"
+        },
+        {
+          "className": "android\\.widget\\.EditText",
+          "text": "^$"
+        }
+      ],
+      "post": [
+        {
+          "button": "^post$"
+        }
+      ],
+      "options": [
+        {
+          "id": "community",
+          "label": "Community",
+          "description": "The community to post to, like r/yourbrand. Required: AutoPost types it into Reddit's search and taps exactly that community, never a suggested one.",
+          "type": "text"
+        },
+        {
+          "id": "flair",
+          "label": "Flair",
+          "description": "Optional: the post flair, like Question. Some communities need one. Empty: no flair (None).",
+          "type": "text"
+        }
+      ],
+      "flair": {
+        "option": "flair",
+        "sheet": [
+          {
+            "text": "^add flair$"
+          }
+        ],
+        "row": "^flair {name}$",
+        "none": "None",
+        "apply": [
+          {
+            "button": "^apply$"
+          }
+        ]
+      },
+      "community": {
+        "option": "community",
+        "sheet": [
+          {
+            "text": "^select community$"
+          }
+        ],
+        "search": [
+          {
+            "className": "android\\.widget\\.EditText"
+          }
+        ],
+        "retry": [
+          {
+            "button": "^retry$"
+          }
+        ]
+      },
+      "captionRules": {
+        "hashtags": false,
+        "maxLength": 300,
+        "oneLine": true
+      },
+      "dryRunCleanup": [
+        {
+          "button": "^discard$"
+        },
+        {
+          "desc": "^back$"
+        },
+        {
+          "desc": "^close sheet$"
         }
       ]
     }

@@ -153,7 +153,10 @@ class PostRunner @Inject constructor(
                 waitForUnlockedScreen(reporter)
                 tracker.platform(platform, TaskStatus.RUNNING, "working")
                 val engine = PostingEngine(driver, packages, recorder, reporter.forPlatform(platform), memory, textReader)
-                val result = engine.post(config.spec(platform), media, job.fullCaption(platform), job)
+                val spec = config.spec(platform)
+                // Reddit's title: caption only, one line, 300 characters (platforms.json captionRules).
+                val text = spec.captionRules.shape(job.captionFor(platform), job.tagLine)
+                val result = engine.post(spec, media, text, job)
                 tracker.result(result)
                 recorder.appendResult(result.toJson())
             }

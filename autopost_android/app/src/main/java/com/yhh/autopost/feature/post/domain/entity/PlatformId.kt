@@ -7,4 +7,5 @@ enum class PlatformId(val key: String, val label: String) {
     YOUTUBE("youtube", "YouTube"),
     PINTEREST("pinterest", "Pinterest"),
     LINKEDIN("linkedin", "LinkedIn"),
+    REDDIT("reddit", "Reddit"),
 }

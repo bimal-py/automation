@@ -2,7 +2,7 @@
 
 # AutoPost: post to every social app from your Android phone in one tap
 
-**A free, open-source social media auto poster for Android.** Pick a photo or video, write one caption, and AutoPost posts it to **TikTok, Instagram, Facebook, YouTube Shorts, Pinterest and LinkedIn** through the apps already on your phone. No API keys, no developer accounts, and no passwords are handed to a third-party service.
+**A free, open-source social media auto poster for Android.** Pick a photo or video, write one caption, and AutoPost posts it to **TikTok, Instagram, Facebook, YouTube Shorts, Pinterest, LinkedIn and Reddit** through the apps already on your phone. No API keys, no developer accounts, and no passwords are handed to a third-party service.
 
 <a href="https://github.com/bimal-py/automation/releases/latest/download/AutoPost.apk"><img src="docs/media/download-apk.svg" width="300" alt="Download the AutoPost APK for Android"></a>
 
@@ -62,6 +62,7 @@ AutoPost takes a different route: it **uses the real apps on your phone**, logge
 | **YouTube Shorts** | ❌ | ✅ 1 (up to 3 min = Short) | ❌ | Visibility: Public, Unlisted, Private |
 | **Pinterest** | ✅ 1 | ❌ | ❌ | Board (existing, or a new private board) |
 | **LinkedIn** | ✅ up to 20 | ✅ 1 | ❌ | — |
+| **Reddit** | ✅ up to 20 | ❌ | ❌ | Community (required: AutoPost types it and taps exactly that one, never a suggestion), flair. The title is your caption without hashtags |
 
 Apps change their screens often. Each app's steps live in one editable file, [`platforms.json`](autopost_android/app/src/main/assets/platforms.json), so a changed button name is usually a one-line fix, and you can even edit a copy on the phone without rebuilding.
 
@@ -208,4 +209,4 @@ Issues and pull requests are welcome, especially `platforms.json` updates when a
 
 [MIT](LICENSE) © 2026 [Bimal Khatri](https://bimalkhatri.com.np)
 
-AutoPost is an independent project and is not affiliated with, endorsed by or sponsored by TikTok, Instagram, Facebook, Meta, YouTube, Google, Pinterest or LinkedIn. All product names are trademarks of their owners.
+AutoPost is an independent project and is not affiliated with, endorsed by or sponsored by TikTok, Instagram, Facebook, Meta, YouTube, Google, Pinterest, LinkedIn or Reddit. All product names are trademarks of their owners.

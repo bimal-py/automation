@@ -20,6 +20,9 @@ import com.yhh.autopost.feature.post.domain.repository.PlatformConfigRepository
 import com.yhh.autopost.feature.post.util.ChoiceSpec
 import com.yhh.autopost.feature.post.util.OptionSpec
 import com.yhh.autopost.feature.post.util.BoardPickSpec
+import com.yhh.autopost.feature.post.util.CaptionRules
+import com.yhh.autopost.feature.post.util.CommunityPickSpec
+import com.yhh.autopost.feature.post.util.FlairPickSpec
 import com.yhh.autopost.feature.post.util.CaptionAfterSpec
 import com.yhh.autopost.feature.post.util.PlatformSpec
 import com.yhh.autopost.feature.post.util.PlatformSpecs
@@ -171,6 +174,29 @@ class PlatformConfigStore @Inject constructor(
                         createButton = b.createButton.toSelectors(),
                     )
                 },
+                community = p.community?.let { c ->
+                    require(p.options.any { it.id == c.option && it.type.equals("text", ignoreCase = true) }) {
+                        "${p.id}: community.option '${c.option}' must be a text option of this app"
+                    }
+                    CommunityPickSpec(
+                        option = c.option,
+                        sheet = c.sheet.toSelectors(),
+                        search = c.search.toSelectors(),
+                        retry = c.retry.toSelectors(),
+                    )
+                },
+                flair = p.flair?.let { f ->
+                    require(p.options.any { it.id == f.option && it.type.equals("text", ignoreCase = true) }) {
+                        "${p.id}: flair.option '${f.option}' must be a text option of this app"
+                    }
+                    require("{name}" in f.row) { "${p.id}: flair.row must contain {name}" }
+                    FlairPickSpec(f.option, f.sheet.toSelectors(), f.row, f.none, f.apply.toSelectors())
+                },
+                captionRules = CaptionRules(
+                    hashtags = p.captionRules.hashtags,
+                    maxLength = p.captionRules.maxLength.coerceAtLeast(0),
+                    oneLine = p.captionRules.oneLine,
+                ),
                 captionAfter = p.captionAfter?.let { c ->
                     CaptionAfterSpec(
                         home = c.home.toSelectors(),

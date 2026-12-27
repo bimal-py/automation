@@ -72,11 +72,58 @@ data class PlatformModel(
     val captionAfter: CaptionAfterModel? = null,
     /** Pinterest: save to the board named in a text setting, or create it (private). */
     val board: BoardPickModel? = null,
+    /** Reddit: post to the community named in a text setting (picked from the app's list after Next). */
+    val community: CommunityPickModel? = null,
+    /** Reddit: the post flair named in a text setting (empty: "None"), from the sheet some communities show. */
+    val flair: FlairPickModel? = null,
+    /** How the caption is shaped for this app. Left out = caption + hashtags, as typed. */
+    val captionRules: CaptionRulesModel = CaptionRulesModel(),
     /** Leave out to use common.dismiss. */
     val dismiss: List<SelectorModel>? = null,
     val options: List<OptionModel> = emptyList(),
     /** What the app takes in one post. Left out = one photo or one video. */
     val media: MediaRulesModel = MediaRulesModel(),
+)
+
+/**
+ * Picks the community to post to by name, from the text setting [option]
+ * (Reddit shows its list after Next). When [sheet] is on screen, the name goes
+ * into [search] and only the row named exactly "r/<name>" is tapped. No exact
+ * match: the run stops. A suggested community is never picked.
+ */
+@Serializable
+data class CommunityPickModel(
+    val option: String,
+    /** Something only the community list shows (its title). */
+    val sheet: List<SelectorModel>,
+    /** The list's search box. */
+    val search: List<SelectorModel>,
+    /** The list's "try again" button when the search could not load (Reddit: "Retry"). */
+    val retry: List<SelectorModel> = emptyList(),
+)
+
+/**
+ * The flair sheet some communities show after the community is chosen: taps the
+ * row whose description is [row] with {name} = the text setting [option] (or [none]
+ * when the setting is empty), then [apply].
+ */
+@Serializable
+data class FlairPickModel(
+    val option: String,
+    val sheet: List<SelectorModel>,
+    /** Regex of a row's description, {name} is the flair ("^flair {name}$"). */
+    val row: String,
+    val none: String = "None",
+    val apply: List<SelectorModel>,
+)
+
+/** Reddit's title: no hashtags, one line, at most 300 characters. */
+@Serializable
+data class CaptionRulesModel(
+    val hashtags: Boolean = true,
+    /** 0 = no limit. */
+    val maxLength: Int = 0,
+    val oneLine: Boolean = false,
 )
 
 /**

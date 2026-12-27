@@ -1,6 +1,5 @@
 package com.yhh.autopost.feature.post.data.repository.local
 
-import android.graphics.Rect
 import android.os.SystemClock
 import com.yhh.autopost.core.vision.ScreenTextReader
 import com.yhh.autopost.core.vision.ScreenWords
@@ -20,6 +19,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.yhh.autopost.feature.post.util.PlatformSpec
+import com.yhh.autopost.feature.post.util.CommunityPickSpec
+import com.yhh.autopost.feature.post.util.FlairPickSpec
 import com.yhh.autopost.feature.media.domain.entity.PreparedMediaEntity
 import com.yhh.autopost.core.accessibility.data.driver.Selector
 import com.yhh.autopost.core.accessibility.data.driver.SharedItem
@@ -87,7 +88,7 @@ class PostingEngine(
     /** Testing only: memory ignored and nothing saved ([PostJobEntity.ignoreMemory]). */
     private var testNoMemory = false
 
-    /** Testing only: no guessing at all, so unknown screens go straight to the numbered question ([PostJobEntity.alwaysAsk]). */
+    /** Testing only: no guessing at all, so unknown screens go straight to the button question ([PostJobEntity.alwaysAsk]). */
     private var testAlwaysAsk = false
 
     /** What worked last time for this app and kind of post (null: nothing learned yet). */
@@ -138,6 +139,11 @@ class PostingEngine(
             return PostResultEntity(spec.id, PostStatus.SKIPPED, "not installed")
         }
         report.log(StepLevel.INFO, "app: $pkg")
+        // Reddit: no community set means nowhere to post (AutoPost never picks a suggested one).
+        val communityWanted = spec.community?.let { c ->
+            communityName(job.options[spec.id]?.get(c.option))
+                ?: return fail(spec, "no community set. Choose one in $name's Customize → Community (for example r/yourbrand)")
+        }
 
         // Can this app take these items in one post? (platforms.json "media")
         val photos = media.count { !it.isVideo }
@@ -182,8 +188,7 @@ class PostingEngine(
 
         report.log(StepLevel.STEP, "opening $name with $chosen attached ($type)")
         report.status("$name · opening the app with $chosen")
-        driver.home()
-        pause()
+        // No Home press first: OnePlus / OPPO / realme switch off AutoPost when it brings up the home screen.
         if (spec.openFirst) openFirst(name, pkg)
         val textInShare = spec.captionInShare && spec.captionAfter == null
         driver.share(items, pkg, component, caption = text.takeIf { textInShare }, fresh = spec.shareFresh)
@@ -230,6 +235,9 @@ class PostingEngine(
         // Pinterest: nothing to type, the caption went with the share.
         var typed = spec.captionInShare
         var settingsDone = false
+        var communityPicked = false
+        var flairPicked = false
+        val flairWanted = spec.flair?.let { job.options[spec.id]?.get(it.option)?.trim()?.takeIf { f -> f.isNotEmpty() } }
         hiddenSettingsDone = false
         var seenApp = false
         var lastAction: String? = null
@@ -255,7 +263,11 @@ class PostingEngine(
             // Which screen are we on? Log it once each time it changes.
             val current = driver.currentPackage()
             seenApp = seenApp || current == pkg
-            if (home != null && current == home && (seenApp || SystemClock.elapsedRealtime() - openedAt > 10_000)) {
+            // The app is gone: the home screen, or AutoPost itself (it never presses Home, so the app
+            // that dropped the share leaves AutoPost in front).
+            val onHome = home != null && current == home
+            val onAutoPost = current == driver.ownPackageName
+            if ((onHome || onAutoPost) && (seenApp || SystemClock.elapsedRealtime() - openedAt > 10_000)) {
                 // The app never came up (TikTok sometimes drops a share right after the last run): once more.
                 if (!seenApp && !reshared) {
                     reshared = true
@@ -264,6 +276,10 @@ class PostingEngine(
                     openedAt = SystemClock.elapsedRealtime()
                     pause(2000, 3000)
                     continue
+                }
+                if (onAutoPost) {
+                    return fail(spec, "$name closed without opening its post screen. It may not take these photos or videos " +
+                        "(a very short or unusual video, for example): try sharing the same items to $name from the Gallery to see its message")
                 }
                 return fail(spec, "the app closed and the phone is on the home screen. On Xiaomi / Redmi / POCO phones this is usually the \"Close app\" long-press Back shortcut: turn it off under Additional settings → Gesture shortcuts. Otherwise the app could not read the photos / video, or it was closed on the phone")
             }
@@ -288,6 +304,38 @@ class PostingEngine(
                 is Gate.Stop -> return gate.result
                 Gate.Again -> continue
                 null -> Unit
+            }
+
+            // Reddit's community list (after Next): type the set name, tap exactly that community.
+            val pick = spec.community
+            if (pick != null && communityWanted != null && !communityPicked && driver.find(pick.sheet, onScreen) != null) {
+                chooseCommunity(pick, communityWanted, name, onScreen)?.let { problem ->
+                    // The post was started by this run seconds ago: throw it away, or the next run
+                    // finds it as "an unfinished post from before" and stops.
+                    val failed = fail(spec, problem)
+                    cleanUpTestPost(spec, pkg)
+                    return failed
+                }
+                communityPicked = true
+                stuckKey = null
+                idleLoops = 0
+                continue
+            }
+
+            // Some communities ask for a flair next: the one set in Customize, or None.
+            val flairPick = spec.flair
+            if (flairPick != null && driver.find(flairPick.sheet, onScreen) != null) {
+                // Back again after Apply: the community doesn't take that (or no) flair.
+                val problem = if (flairPicked) flairNeeded(flairPick, flairWanted, onScreen, name) else chooseFlair(flairPick, flairWanted, name)
+                problem?.let { problem ->
+                    val failed = fail(spec, problem)
+                    cleanUpTestPost(spec, pkg)
+                    return failed
+                }
+                flairPicked = true
+                stuckKey = null
+                idleLoops = 0
+                continue
             }
 
             var action: String? = null
@@ -446,7 +494,7 @@ class PostingEngine(
                 pause()
             } else {
                 // Nothing known to tap. Wait a little (the app may be loading) while the loader offers
-                // "Don't wait"; then ask: AutoPost's guess, or which of the numbered buttons goes on.
+                // "Don't wait"; then ask: AutoPost's guess, or which of the listed buttons goes on.
                 if (screenKey != stuckKey) {
                     stuckKey = screenKey
                     stuckSince = SystemClock.elapsedRealtime()
@@ -536,7 +584,7 @@ class PostingEngine(
                             GuessAnswer.ShowMe -> showOnApp = true
                         }
                     }
-                    // 2. No guess: numbered boxes around the buttons (icons too), "which one goes on?"
+                    // 2. No guess: the buttons (icons too) listed in the loader, "which one goes on?"
                     if (!showOnApp) {
                         when (val pick = askWhichButton(spec, job, pkg, name, onScreen, typed, buttonsNow)) {
                             is Pick.Tap -> {
@@ -762,7 +810,7 @@ class PostingEngine(
             }
             val (after, afterDump) = recorder.saveDebug(driver, "${spec.id.key}_after")
             rememberPath(spec, kind, appVersion)
-            driver.home()
+            driver.backToAutoPost()
             return PostResultEntity(spec.id, PostStatus.POSTED, detail, 0.0, after, afterDump)
         }
         return fail(spec, "$name did not finish the post within ${job.postWaitSeconds}s after tapping Post (still on its post screen)")
@@ -780,6 +828,94 @@ class PostingEngine(
      * form is filled and its Create button returned (Create also saves the Pin).
      * Never creates a public board: if the private switch can't be set, it stops.
      */
+    /**
+     * Reddit's "Select community" list: types [wanted] into its search box and taps
+     * the row named exactly "r/<wanted>". Null when picked, else what went wrong.
+     * Never taps a suggestion: a post in the wrong community can't be taken back.
+     */
+    private suspend fun chooseCommunity(pick: CommunityPickSpec, wanted: String, name: String, onScreen: List<UiNode>): String? {
+        val exact = Regex("^r/${Regex.escape(wanted)}(,.*)?$", RegexOption.IGNORE_CASE)
+        fun row(nodes: List<UiNode>) =
+            nodes.firstOrNull { n -> n.isVisible && (exact.matches(n.desc.trim()) || exact.matches(n.text.trim())) }
+        var hit = row(onScreen)
+        if (hit == null) {
+            // The search box is the first one below the list's title (the post's own boxes sit behind the list).
+            val title = driver.find(pick.sheet, onScreen)
+            val box = onScreen
+                .filter { n -> n.isVisible && pick.search.any { it.matches(n) } && (title == null || n.bounds.top >= title.bounds.bottom) }
+                .minByOrNull { it.bounds.top }
+                ?: return "$name's community list has no search box"
+            report.log(StepLevel.STEP, "search $name's community list for 'r/$wanted'")
+            if (!driver.typeInto(box, wanted)) return "could not type '$wanted' into $name's community search"
+            for (second in 1..COMMUNITY_WAIT_SECONDS) { // the results come from the internet
+                delay(1000)
+                val now = driver.nodes()
+                hit = row(now)
+                if (hit != null) break
+                // "We had some trouble loading the data": its Retry only loads the list again.
+                driver.find(pick.retry, now)?.let {
+                    report.log(StepLevel.INFO, "$name could not load the communities, tapping '${it.label}'")
+                    driver.click(it)
+                }
+                // Still nothing: change the text once (one letter less, then all of it) so the search runs again.
+                if (second == COMMUNITY_RETYPE_AFTER_SECONDS && wanted.length > 1) {
+                    driver.typeInto(box, wanted.dropLast(1))
+                    driver.typeInto(box, wanted)
+                }
+            }
+        }
+        val found = hit ?: return "$name has no community named r/$wanted. Check the name in Customize → Community"
+        report.log(StepLevel.STEP, "tap 'r/$wanted' (the community you set)")
+        driver.click(found)
+        for (second in 1..COMMUNITY_WAIT_SECONDS) {
+            delay(1000)
+            if (driver.find(pick.sheet) == null) return null
+        }
+        return "$name kept its community list open after tapping r/$wanted"
+    }
+
+    /**
+     * The flair sheet: taps the flair [wanted] (null: the "None" row, if there is one),
+     * then Apply. Null when done, else what went wrong.
+     */
+    private suspend fun chooseFlair(pick: FlairPickSpec, wanted: String?, name: String): String? {
+        val label = wanted ?: pick.none
+        val row = Selector(desc = Regex(pick.row.replace("{name}", Regex.escape(label)), RegexOption.IGNORE_CASE))
+        val node = driver.findScrolling(listOf(row))
+        if (node != null) {
+            report.log(StepLevel.STEP, "tap flair '$label'" + if (wanted == null) " (no flair set)" else " (the flair you set)")
+            driver.click(node)
+            pause()
+        } else if (wanted != null) {
+            return "$name's flair list for this community has no '$wanted'. Check Customize → Flair"
+        }
+        val apply = driver.find(pick.apply) ?: return "$name's flair list has no Apply button"
+        report.log(StepLevel.STEP, "tap '${apply.label}'")
+        driver.click(apply)
+        for (second in 1..5) {
+            delay(1000)
+            if (driver.find(pick.sheet) == null) return null
+        }
+        return "$name kept its flair list open. This community may need a flair: set one in Customize → Flair"
+    }
+
+    /** The flair sheet came back after Apply: say which flairs the community offers. */
+    private fun flairNeeded(pick: FlairPickSpec, wanted: String?, onScreen: List<UiNode>, name: String): String {
+        val any = Regex(pick.row.replace("{name}", "(.+)"), RegexOption.IGNORE_CASE)
+        val offered = onScreen.mapNotNull { any.matchEntire(it.desc.trim())?.groupValues?.get(1) }
+            .filterNot { it.equals(pick.none, ignoreCase = true) }.distinct()
+        val choices = if (offered.isEmpty()) "" else " It offers: ${offered.joinToString(", ")}."
+        return if (wanted == null) {
+            "this community needs a flair on every post. Set one in $name's Customize → Flair.$choices"
+        } else {
+            "this community did not take the flair '$wanted'.$choices"
+        }
+    }
+
+    /** "r/YourBrand", "/r/YourBrand" or "YourBrand" → "YourBrand"; blank → null. */
+    private fun communityName(setting: String?): String? =
+        setting?.trim()?.replace(Regex("^/?r/", RegexOption.IGNORE_CASE), "")?.trim()?.takeIf { it.isNotEmpty() }
+
     private suspend fun chooseBoard(spec: PlatformSpec, name: String, boardName: String): BoardChoice {
         val pick = spec.board ?: return BoardChoice.Problem("no board settings for $name")
         fun named(n: UiNode) = n.text.trim().equals(boardName, ignoreCase = true) || n.desc.trim().equals(boardName, ignoreCase = true)
@@ -1056,7 +1192,7 @@ class PostingEngine(
     /** Shows [choices] in the loader while the run keeps watching the screen. */
     private fun showOffer(kind: Offer, choices: List<String>, hint: String) {
         offer = kind
-        driver.askInLoader(choices, emptyList(), hint)
+        driver.askInLoader(choices, hint)
     }
 
     private fun clearOffer() {
@@ -1084,7 +1220,7 @@ class PostingEngine(
         pause()
     }
 
-    /** What the person picked from the numbered buttons. */
+    /** What the person picked from the listed buttons. */
     private sealed interface Pick {
         class Tap(val node: UiNode, val candidate: Candidate) : Pick
         data object ShowOnApp : Pick
@@ -1120,11 +1256,8 @@ class PostingEngine(
         val order = (publish + guesses + rest)
             .distinctBy { it.id }
             .take(MAX_PICK)
-        val choices = order.mapIndexed { i, c -> "${i + 1} · ${c.shownName.ifBlank { "icon, ${where(c.box, onScreen)}" }}" } +
+        val choices = order.map { c -> c.shownName.ifBlank { "icon, ${where(c.box, onScreen)}" } } +
             listOf(if (job.live) "I'll tap it on the app" else "I'll tap it on the app (not Post / Share)", "Keep waiting")
-        val marks = order.mapIndexed { i, c ->
-            ProgressOverlay.Mark(Rect(c.box.left, c.box.top, c.box.right, c.box.bottom), "${i + 1}")
-        }
         report.log(
             StepLevel.WARN,
             "$name shows a screen AutoPost doesn't know. Asking you which button moves the post on: " +
@@ -1133,7 +1266,7 @@ class PostingEngine(
         recorder.saveDebug(driver, "${spec.id.key}_pick")
         val key = buttonsNow.joinToString("|")
         val until = SystemClock.elapsedRealtime() + SHOW_WAIT_SECONDS * 1000L
-        driver.askInLoader(choices, marks, "Tap the number of the button that moves the post on")
+        driver.askInLoader(choices, "Tap the button that moves the post on")
         try {
             while (SystemClock.elapsedRealtime() < until) {
                 val left = (until - SystemClock.elapsedRealtime()) / 1000
@@ -1322,7 +1455,7 @@ class PostingEngine(
         recorder.saveDebug(driver, "${spec.id.key}_guess")
         val key = buttonsNow.joinToString("|")
         val until = SystemClock.elapsedRealtime() + SHOW_WAIT_SECONDS * 1000L
-        driver.askInLoader(choices, Rect(guess.nodes[first.candidate.id].bounds))
+        driver.askInLoader(choices)
         try {
             while (SystemClock.elapsedRealtime() < until) {
                 val left = (until - SystemClock.elapsedRealtime()) / 1000
@@ -1627,7 +1760,7 @@ class PostingEngine(
             report.log(StepLevel.INFO, "TEST: post screen left open")
         } else {
             cleanUpTestPost(spec, pkg)
-            driver.home()
+            driver.backToAutoPost()
         }
         return PostResultEntity(spec.id, PostStatus.DRY_RUN, "stopped before '$label'", 0.0, shot, dump)
     }
@@ -1863,6 +1996,9 @@ class PostingEngine(
 
         /** How long the person has to show the button. */
         const val SHOW_WAIT_SECONDS = 120
+        /** How long Reddit's community search may take to show the community (it is sometimes slow). */
+        const val COMMUNITY_WAIT_SECONDS = 15
+        const val COMMUNITY_RETYPE_AFTER_SECONDS = 6
 
         /** Time left for the rest of the run after the person showed the way. */
         const val AFTER_SHOW_MS = 90_000L

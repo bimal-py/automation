@@ -22,4 +22,5 @@ enum class SetupCheckId {
     APP_YOUTUBE,
     APP_PINTEREST,
     APP_LINKEDIN,
+    APP_REDDIT,
 }

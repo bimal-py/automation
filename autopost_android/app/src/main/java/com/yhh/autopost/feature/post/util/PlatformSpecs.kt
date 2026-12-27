@@ -49,6 +49,12 @@ data class PlatformSpec(
     val loginWords: Regex? = null,
     /** Pinterest: the board named in Customize (created private if missing). */
     val board: BoardPickSpec? = null,
+    /** Reddit: the community named in Customize, picked from the app's list after Next. */
+    val community: CommunityPickSpec? = null,
+    /** Reddit: the flair named in Customize (empty: None), when the community asks for one. */
+    val flair: FlairPickSpec? = null,
+    /** How the caption is shaped for this app (Reddit's title). */
+    val captionRules: CaptionRules = CaptionRules(),
     /** Every typing box (the last-resort caption box). */
     val textBox: List<Selector> = emptyList(),
     /** Settings the user can choose in the app's "Customize" popup. */
@@ -82,6 +88,34 @@ data class BoardPickSpec(
     val privateSwitch: List<Selector>,
     val createButton: List<Selector>,
 )
+
+/** See CommunityPickModel: type the name into [search] when [sheet] shows, tap "r/<name>" only. */
+data class CommunityPickSpec(
+    val option: String,
+    val sheet: List<Selector>,
+    val search: List<Selector>,
+    val retry: List<Selector> = emptyList(),
+)
+
+/** See FlairPickModel. */
+data class FlairPickSpec(
+    val option: String,
+    val sheet: List<Selector>,
+    val row: String,
+    val none: String,
+    val apply: List<Selector>,
+)
+
+/** No [hashtags], [oneLine], at most [maxLength] characters (0 = no limit). */
+data class CaptionRules(val hashtags: Boolean = true, val maxLength: Int = 0, val oneLine: Boolean = false) {
+    /** [caption] and [tags] ("#a #b") shaped for the app. */
+    fun shape(caption: String, tags: String): String {
+        var text = if (!hashtags || tags.isBlank()) caption.trim() else "${caption.trim()}\n\n$tags".trim()
+        if (oneLine) text = text.replace(Regex("\\s+"), " ").trim()
+        if (maxLength > 0 && text.length > maxLength) text = text.take(maxLength).trimEnd()
+        return text
+    }
+}
 
 /** Taps [open] one by one, types into [box], taps [save]. */
 data class CaptionAfterSpec(

@@ -33,11 +33,17 @@ data class PostJobEntity(
 
     /** "Hello test\n\n#test #video" (the Mac tool's `build_caption`), for one app. */
     fun fullCaption(platform: PlatformId? = null): String {
-        val text = platform?.let { captionOverrides[it] }?.takeIf { it.isNotBlank() } ?: caption
-        val tags = hashtags.map { it.trim().trimStart('#') }.filter { it.isNotEmpty() }
-            .joinToString(" ") { "#$it" }
-        return if (tags.isEmpty()) text.trim() else "${text.trim()}\n\n$tags".trim()
+        val text = captionFor(platform)
+        return if (tagLine.isEmpty()) text.trim() else "${text.trim()}\n\n$tagLine".trim()
     }
+
+    /** The caption without hashtags: the app's own override, or the shared one. */
+    fun captionFor(platform: PlatformId?): String =
+        platform?.let { captionOverrides[it] }?.takeIf { it.isNotBlank() } ?: caption
+
+    /** "#test #video". */
+    val tagLine: String
+        get() = hashtags.map { it.trim().trimStart('#') }.filter { it.isNotEmpty() }.joinToString(" ") { "#$it" }
 }
 
 /** One photo or video of a post. */

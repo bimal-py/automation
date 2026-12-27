@@ -40,6 +40,7 @@ class CheckRunReadinessUseCase @Inject constructor(
         PlatformId.YOUTUBE -> SetupCheckId.APP_YOUTUBE
         PlatformId.PINTEREST -> SetupCheckId.APP_PINTEREST
         PlatformId.LINKEDIN -> SetupCheckId.APP_LINKEDIN
+        PlatformId.REDDIT -> SetupCheckId.APP_REDDIT
     }
 }
 

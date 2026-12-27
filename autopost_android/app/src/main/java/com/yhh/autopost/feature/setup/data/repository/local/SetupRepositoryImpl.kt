@@ -103,6 +103,7 @@ class SetupRepositoryImpl @Inject constructor(
             app(SetupCheckId.APP_YOUTUBE, PlatformId.YOUTUBE),
             app(SetupCheckId.APP_PINTEREST, PlatformId.PINTEREST),
             app(SetupCheckId.APP_LINKEDIN, PlatformId.LINKEDIN),
+            app(SetupCheckId.APP_REDDIT, PlatformId.REDDIT),
         )
     }
 

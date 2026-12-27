@@ -279,8 +279,29 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
         return true
     }
 
-    fun back() = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-    fun home() = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+    /*
+     * There is deliberately no home(). OnePlus / OPPO / realme phones (Safe Center's
+     * fraud guard) switch off an accessibility app that presses Home or Back while
+     * the home screen shows, so AutoPost never brings the home screen up itself.
+     */
+
+    /** The launcher's package (OnePlus: com.android.launcher), looked up once. */
+    private val launcherPackage: String? by lazy {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        service.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
+    }
+
+    /** Presses Back, but never on the home screen (see above). False if skipped. */
+    fun back(): Boolean {
+        if (launcherPackage != null && currentPackage() == launcherPackage) return false
+        return service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+    }
+
+    /** AutoPost's own package: in front again means the other app closed. */
+    val ownPackageName: String get() = ownPackage
+
+    /** Brings AutoPost back to the front, like tapping its icon: a normal app launch. */
+    fun backToAutoPost(): Boolean = openApp(ownPackage)
 
     /** Closes the keyboard (and hashtag suggestions) without leaving the screen. */
     suspend fun hideKeyboard() {
@@ -477,15 +498,11 @@ class UiDriver internal constructor(private val service: AutoPostAccessibilitySe
     fun hideStatus() = service.overlay.hide()
 
     /**
-     * Asks the person in the loader: one button per option, and a box around
-     * [highlight] on the app. Read the answer with [loaderAnswer]; end with [clearLoaderQuestion].
+     * Asks the person in the loader: one button per option, [hint] on the small
+     * line below. Read the answer with [loaderAnswer]; end with [clearLoaderQuestion].
      */
-    fun askInLoader(options: List<String>, highlight: Rect?) =
-        service.overlay.ask(options, listOfNotNull(highlight?.let { ProgressOverlay.Mark(it) }))
-
-    /** Like [askInLoader], with numbered boxes around several buttons and a custom [hint] line. */
-    fun askInLoader(options: List<String>, marks: List<ProgressOverlay.Mark>, hint: String) =
-        service.overlay.ask(options, marks, hint)
+    fun askInLoader(options: List<String>, hint: String? = null) =
+        if (hint == null) service.overlay.ask(options) else service.overlay.ask(options, hint)
 
     /** The option tapped in the loader (its index), or null. */
     fun loaderAnswer(): Int? = service.overlay.answer

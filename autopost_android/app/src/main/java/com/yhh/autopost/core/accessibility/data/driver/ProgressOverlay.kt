@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -23,24 +22,26 @@ import android.widget.ProgressBar
 import android.widget.TextView
 
 /**
- * The full-screen loader shown on top of TikTok / Instagram / Facebook while
- * AutoPost works, styled like Digital Patro's `showPopupLoading`: a light dim,
- * and a grey card with the ink-drop loader, what is happening, and a Stop button.
+ * The loader card shown on top of TikTok / Instagram / Facebook while AutoPost
+ * works, styled like Digital Patro's `showPopupLoading`: a grey card with the
+ * ink-drop loader, what is happening, a Stop button, and answer buttons when
+ * AutoPost asks something.
  *
  * An accessibility service may draw this window (TYPE_ACCESSIBILITY_OVERLAY)
- * without the "draw over other apps" permission. It covers the whole screen and
- * swallows the user's taps, so nobody can disturb a run. AutoPost's own work is
- * not blocked:
- *  - taps on buttons (ACTION_CLICK), typing and Back / Home go straight to the
- *    app, not through the screen;
- *  - the rare coordinate tap calls [setPassThrough] around itself;
+ * without the "draw over other apps" permission. The window is only as big as
+ * the card, never full screen, and nothing is dimmed: OnePlus / OPPO / realme
+ * (Safe Center's fraud guard) switch off an accessibility app that covers the
+ * screen with a see-through layer. So taps outside the card still reach the
+ * app, and the hint asks the person to keep their hands off. AutoPost's own work:
+ *  - taps on buttons (ACTION_CLICK) and typing go straight to the app;
+ *  - the rare coordinate tap calls [setPassThrough] around itself, in case it
+ *    lands on the card;
  *  - screenshots call [setHiddenForCapture].
  *
  * While AutoPost itself is in front (preparing the video) the window lets taps
  * through and shows nothing: the in-app loader is already on screen.
  *
- * Safety: if nobody calls [show] for [WATCHDOG_MS] the window removes itself,
- * so a stuck run can never lock the phone.
+ * Safety: if nobody calls [show] for [WATCHDOG_MS] the window removes itself.
  */
 class ProgressOverlay(
     private val service: AccessibilityService,
@@ -64,9 +65,7 @@ class ProgressOverlay(
     private var progressView: ProgressBar? = null
     private var stopView: TextView? = null
     private var hintView: TextView? = null
-    private var cardView: View? = null
     private var optionsView: LinearLayout? = null
-    private var marksView: FrameLayout? = null
 
     /**
      * The answer the person tapped in the loader ([ask]): the option's index,
@@ -110,15 +109,11 @@ class ProgressOverlay(
 
     fun hide() = main.post { removeWindow() }
 
-    /** A box drawn around a button on the app, with an optional number ("1") in its corner. */
-    data class Mark(val bounds: Rect, val number: String? = null)
-
     /**
      * A question in the loader: one button per option (the answer lands in
-     * [answer]), and boxes around [marks] (screen pixels) so the person sees
-     * which buttons on the app AutoPost means. [hint]: the small line at the bottom.
+     * [answer]). [hint]: the small line at the bottom.
      */
-    fun ask(options: List<String>, marks: List<Mark> = emptyList(), hint: String = "Answer here, or tap Stop") = main.post {
+    fun ask(options: List<String>, hint: String = ASK_HINT) = main.post {
         answer = null
         val box = optionsView ?: return@post
         box.removeAllViews()
@@ -131,7 +126,6 @@ class ProgressOverlay(
         }
         box.visibility = View.VISIBLE
         hintView?.text = hint
-        placeMarks(marks)
     }
 
     /** Back to the plain loader. */
@@ -142,7 +136,6 @@ class ProgressOverlay(
             visibility = View.GONE
         }
         hintView?.text = HINT
-        placeMarks(emptyList())
     }
 
     private fun optionButton(text: String, primary: Boolean) = TextView(service).apply {
@@ -161,70 +154,6 @@ class ProgressOverlay(
             setStroke(dp(1), INK)
         }
         isClickable = true
-    }
-
-    /** Boxes (and numbers) around the app's buttons, and the card moved out of their way. */
-    private fun placeMarks(marks: List<Mark>) {
-        val layer = marksView ?: return
-        val card = cardView ?: return
-        layer.removeAllViews()
-        val shown = marks.filterNot { it.bounds.isEmpty }
-        if (shown.isEmpty()) {
-            card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply {
-                gravity = Gravity.CENTER
-                topMargin = 0
-                bottomMargin = 0
-            }
-            return
-        }
-        val pad = dp(5)
-        shown.forEach { mark ->
-            val b = mark.bounds
-            layer.addView(
-                View(service).apply {
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(10).toFloat()
-                        setColor(Color.TRANSPARENT)
-                        setStroke(dp(3), HIGHLIGHT)
-                    }
-                },
-                FrameLayout.LayoutParams(b.width() + pad * 2, b.height() + pad * 2).apply {
-                    gravity = Gravity.TOP or Gravity.START
-                    leftMargin = b.left - pad
-                    topMargin = b.top - pad
-                },
-            )
-            mark.number?.let { number ->
-                val size = dp(24)
-                layer.addView(
-                    TextView(service).apply {
-                        text = number
-                        setTextColor(INK)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        typeface = Typeface.create(Typeface.DEFAULT, 700, false)
-                        gravity = Gravity.CENTER
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(HIGHLIGHT)
-                        }
-                    },
-                    FrameLayout.LayoutParams(size, size).apply {
-                        gravity = Gravity.TOP or Gravity.START
-                        leftMargin = (b.left - pad - size / 3).coerceAtLeast(0)
-                        topMargin = (b.top - pad - size / 3).coerceAtLeast(0)
-                    },
-                )
-            }
-        }
-        // The card goes to the half of the screen with fewer marked buttons.
-        val screenHeight = service.resources.displayMetrics.heightPixels
-        val low = shown.count { it.bounds.centerY() > screenHeight / 2 }
-        val cardUp = low * 2 >= shown.size
-        card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply {
-            gravity = Gravity.CENTER_HORIZONTAL or (if (cardUp) Gravity.TOP else Gravity.BOTTOM)
-            topMargin = if (cardUp) dp(72) else 0
-            bottomMargin = if (cardUp) 0 else dp(72)
-        }
     }
 
     /** Hide / show again around a screenshot so the loader is not in the picture. */
@@ -264,9 +193,7 @@ class ProgressOverlay(
         progressView = null
         stopView = null
         hintView = null
-        cardView = null
         optionsView = null
-        marksView = null
         answer = null
         onStop = null
         stopArmed = false
@@ -399,32 +326,22 @@ class ProgressOverlay(
             addView(hint, gap(10))
         }
 
-        val marks = FrameLayout(ctx)
-        val dim = FrameLayout(ctx).apply {
-            setBackgroundColor(SCRIM)
-            addView(marks, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            addView(
-                card,
-                FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER),
-            )
-        }
-        // The outer frame stays visible (and keeps the screen on) even while
-        // the dim + card are hidden for a screenshot or while AutoPost is in front.
+        // The window is just the card (see the class comment: never full screen, no dim).
+        // It stays (and keeps the screen on) even while the card is hidden for a
+        // screenshot or while AutoPost is in front.
         val frame = FrameLayout(ctx).apply {
-            addView(dim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         val p = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             BASE_FLAGS,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            // Cover the status and navigation bars too, so nothing below can be tapped.
-            fitInsetsTypes = 0
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            // Middle of the screen: apps keep their buttons in the top and bottom bars.
+            gravity = Gravity.CENTER
         }
 
         ownAppInFront = runCatching(isOwnAppInFront).getOrDefault(false)
@@ -436,15 +353,13 @@ class ProgressOverlay(
         }
         root = frame
         params = p
-        content = dim
+        content = card
         titleView = title
         detailView = detail
         progressView = progress
         stopView = stop
         hintView = hint
-        cardView = card
         optionsView = options
-        marksView = marks
         applyState()
         return true
     }
@@ -464,9 +379,9 @@ class ProgressOverlay(
         // Digital Patro's loader colours.
         const val CARD = 0xFFD6D4D4.toInt()
         const val INK = 0xFF1F1F1F.toInt()
-        const val SCRIM = 0x33000000
         const val DANGER = 0xFFB3261E.toInt()
         const val HIGHLIGHT = 0xFFFFC107.toInt()
-        const val HINT = "Touch is paused until AutoPost finishes"
+        const val HINT = "Please don't touch the phone until AutoPost finishes"
+        const val ASK_HINT = "Answer here, or tap Stop"
     }
 }

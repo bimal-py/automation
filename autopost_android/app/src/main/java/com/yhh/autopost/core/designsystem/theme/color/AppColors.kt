@@ -73,4 +73,5 @@ object AppColors {
     val youtubeRed = Color(0xFFFF0000)
     val pinterestRed = Color(0xFFE60023)
     val linkedinBlue = Color(0xFF0A66C2)
+    val redditOrange = Color(0xFFFF4500)
 }
