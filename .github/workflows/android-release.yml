@@ -48,7 +48,9 @@ jobs:
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then name="${GITHUB_REF_NAME#v}"; else name="0.0.0-dev.$GITHUB_RUN_NUMBER"; fi
           echo "AUTOPOST_VERSION_NAME=$name" >> "$GITHUB_ENV"
-          echo "AUTOPOST_VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          # +100 keeps every GitHub build above the test builds made on a Mac (version codes 3-6),
+          # so phones that had a test build can still update to it.
+          echo "AUTOPOST_VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
 
       - name: Unit tests
         run: ./gradlew --no-configuration-cache testDebugUnitTest
